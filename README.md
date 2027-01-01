@@ -51,8 +51,8 @@ To build it and use it on your machine, with Node.js and uv:
 ```bash
 make studio studio-serve
 ```
-Each change to `develop` publishes it on GitHub Pages, if they are on, with
-"GitHub Actions" as their source, in the repository's settings.
+`develop`'s is published on
+[GitHub Pages](https://baptistelabat.github.io/self-righting-boat/).
 
 ### Your own boat
 Describe it in a file: its hull as a watertight mesh (STL, OBJ, PLY..., half a hull
