@@ -9,9 +9,12 @@ dependencies = [
     "numpy>=1.26",
     "scipy>=1.14.0",
     "shapely>=2.0.7",
-    # Meshes: reading, slicing, extruding.
+    # Meshes: reading, slicing, extruding, marching cubes.
     "trimesh>=4.6.4",
     "mapbox-earcut>=1.0.3",
+    "scikit-image>=0.25",
+    # Meshes: cutting one out of another, simplifying.
+    "manifold3d>=3.0",
 ]
 
 [dependency-groups]
