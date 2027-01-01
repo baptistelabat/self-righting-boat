@@ -122,6 +122,7 @@ Here are a few code guidelines:
 - We use english for code and comments.
 - We use google style docstring.
 - We use type hinting.  
+- The rules the code is written by are in [AGENTS.md](AGENTS.md), the same for a person and for an assistant.  
 Please be sure to install the pre-commit tool in order to check your code while commiting in order to keep a clean project history.
 ```bash
 pre-commit install
