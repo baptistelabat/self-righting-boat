@@ -87,6 +87,7 @@ Features:
 - [x] Research of equilibrium points
 - [x] Metacentric height at any heel, in 2D and 3D
 - [ ] Optimized additional low density static superstructure to enable self-righting
+- [x] Self-righting checked in all attitudes, heel and trim together
 - [ ] Optimized high density static keel to enable self-righting 
 
 Supported geometries:

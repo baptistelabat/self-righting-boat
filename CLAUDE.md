@@ -6,6 +6,7 @@
 |---|---|
 | Immersed volume, center of buoyancy, waterplane of a mesh, of a grid, or of both | `hydrostatic.flotation` (`MeshBody`, `GridBody`, `Assembly`) |
 | Draft, trim, righting arm, metacentric height, GZ curve | `hydrostatic.flotation` (`float_at_heel`, `righting_arm_curve`, `Flotation`) |
+| Whether a boat rights itself, where it rests, how much higher its center of gravity could be | `hydrostatic.stability` (`Stability`, `EnergyMap`) |
 | A 2D section in the same code | `hydrostatic.flotation.extrude_section` |
 | Meshes: reading, writing, slicing, extruding, joining | `trimesh` |
 | 2D polygons: union, offset, area | `shapely` |
@@ -25,6 +26,8 @@ new features go in `flotation`.
   the boat comes back: its slope is positive where it is stable.
 - **Gradients are tested** against finite differences, physics against a closed
   form or a second implementation.
+- **A righting arm curve is not enough** to call a boat self-righting: it follows
+  one trim among several. Use `EnergyMap.rests`.
 - **Commit only what you mean to.** `git add` named paths.
 
 ## Before pushing
