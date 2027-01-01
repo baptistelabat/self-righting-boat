@@ -51,7 +51,7 @@ jobs:
         run: mkdir web/site && tar xf artifact.tar -C web/site
       - name: Use it in the runner's own Chrome
         run: |
-          uv run --with playwright python web/smoke_test.py ${{ matrix.what }} \
+          uv run --all-packages --with playwright python web/smoke_test.py ${{ matrix.what }} \
             --chromium "$(command -v google-chrome)"
       - name: Keep the screenshots
         if: always()

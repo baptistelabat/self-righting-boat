@@ -62,8 +62,8 @@ studio-serve: ## Serve Self-righting Studio at http://localhost:8000
 	uv run --no-project python -m http.server 8000 --directory web/site
 
 studio-test: ## Use Self-righting Studio in a browser
-	uv run --with playwright python -m playwright install chromium
-	uv run --with playwright python web/smoke_test.py
+	uv run --all-packages --with playwright python -m playwright install chromium
+	uv run --all-packages --with playwright python web/smoke_test.py
 
 format: ## Format code consistently
 	ruff format

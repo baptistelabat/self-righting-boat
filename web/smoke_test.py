@@ -4,7 +4,7 @@
 """Use Self-righting Studio, built in ``web/site``, in a headless browser, as
 someone would, and compare it with hydrostatic run here.
 
-    uv run --with playwright python web/smoke_test.py [hull] [search]
+    uv run --all-packages --with playwright python web/smoke_test.py [hull] [search]
 
 Needs the site built (build.py), and Playwright's Chromium.
 """
