@@ -15,7 +15,12 @@ dependencies = [
     "scikit-image>=0.25",
     # Meshes: cutting one out of another, simplifying.
     "manifold3d>=3.0",
+    # Boat files: checked entries.
+    "pydantic>=2.10",
 ]
+
+[project.scripts]
+self-righting = "hydrostatic.cli:main"
 
 [dependency-groups]
 dev = [

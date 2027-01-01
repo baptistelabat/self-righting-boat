@@ -34,6 +34,39 @@ To install the required dependencies, follow the steps below:
 
 ## 🚀 Usage
 
+### Your own boat
+Describe it in a file: its hull as a watertight mesh (STL, OBJ, PLY..., half a hull
+will do), what is on board, and its openings. Copy
+[`examples/mini650/boat.toml`](examples/mini650/boat.toml), where every entry is
+explained. Then ask whether it rights itself:
+```bash
+uv run self-righting analyze examples/mini650/boat.toml
+```
+and, if not, where to add the least buoyancy for it to do so (a few minutes):
+```bash
+uv run self-righting optimize examples/mini650/boat.toml
+```
+The `results` folder then holds the righting arm curve (picture and table), and the
+float as an STL file, which opens in its place next to your hull in your CAD
+program.
+
+![float found for a Mini 6.50 without keel](docs/source/img/mini650_float.png)
+![righting arm of a Mini 6.50 without keel, and with its float](docs/source/img/mini650_righting_arm.png)
+
+A boat is said to be self-righting if upright is the only attitude, heel and trim
+together, where it stays. A righting arm curve alone does not tell: upside down, a
+boat can right itself from one trim and not from another.
+
+Before you trust it with your life:
+- It is hydrostatics: no waves, wind, kite nor dynamics.
+- The hull is taken as watertight. The heel at which each opening goes under is
+  reported; water inside, which moves, is not computed.
+- The result is as good as the masses and the center of gravity. Measure them, and
+  keep a margin.
+- Floats are held to the hull, but their strength is not computed.
+- The search finds a good float, not surely the best one. Another `cell` or
+  `thickness` can give another, sometimes lighter.
+
 ### Sections in 2D
 To launch an example, run the following command from root of repository:  
 ```bash
@@ -69,7 +102,7 @@ Good to know:
 - There are several local optima. Another smoothing radius or cell size can give
   another shape: compare them.
 - These two examples let pieces float apart. To hold them to the hull, give
-  `minimize_material` a `Support`.
+  `minimize_material` a `Support`, as `self-righting optimize` does.
 
 ## Test
 To launch the complete suite of tests, launch the following command:
@@ -113,6 +146,7 @@ Features:
 - [x] Metacentric height at any heel, in 2D and 3D
 - [x] Topology optimization of a low density superstructure to enable self-righting, in 2D and 3D
 - [x] Floats held to the hull
+- [x] Command line tool for real boats: CAD hull, masses, openings
 - [x] Self-righting checked in all attitudes, heel and trim together
 - [ ] Strength of the floats and of their links to the hull
 - [ ] Optimized high density static keel to enable self-righting 

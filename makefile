@@ -1,4 +1,4 @@
-.PHONY: help install-uv demo demo-topology format lint typecheck test coverage
+.PHONY: help install-uv demo demo-topology demo-boat format lint typecheck test coverage
 .DEFAULT_GOAL := help
 
 # Define the version of uv you want to install
@@ -50,6 +50,9 @@ demo: ## Launch demo scripts
 demo-topology: ## Find the lightest self-righting float, in 2D then in 3D
 	uv run examples/topology_2d.py
 	uv run examples/topology_3d.py
+
+demo-boat: ## Make a real hull self-righting
+	uv run self-righting optimize examples/mini650/boat.toml
 
 format: ## Format code consistently
 	ruff format
