@@ -17,6 +17,7 @@ dependencies = [
     "manifold3d>=3.0",
     # Boat files: checked entries.
     "pydantic>=2.10",
+    "tomli-w>=1.2",
 ]
 
 [project.scripts]
