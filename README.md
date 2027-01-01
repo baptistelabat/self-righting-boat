@@ -46,6 +46,26 @@ make demo
 ![circle example](docs/source/img/circle_example.png)
 ![catamaran example](docs/source/img/catamaran.png)
 ![catamaran GZ curve example](docs/source/img/GZ_curve.png)
+### The lightest self-righting float
+```bash
+make demo-topology
+```
+finds where to put the least buoyant material so that a boat rights itself from
+any heel: a 2D section first, then a catamaran in 3D, trimming freely, whose
+float is written as an STL file. How it works is told in
+[`hydrostatic.topology`](packages/hydrostatic/src/hydrostatic/topology.py), and
+the hydrostatics under it in
+[`hydrostatic.flotation`](packages/hydrostatic/src/hydrostatic/flotation.py).
+
+Good to know:
+- Floats are the better the higher: give material a `cost` that grows with
+  height (structure, windage), or they go to the top of the space allowed.
+- `Design.missing_arm` well above zero means that the boat cannot be made
+  self-righting in that space.
+- There are several local optima. Another smoothing radius or cell size can give
+  another shape: compare them.
+- Nothing holds the material together, nor to the hull: pieces may float apart.
+
 ## Test
 To launch the complete suite of tests, launch the following command:
 ```bash
@@ -85,15 +105,16 @@ Features:
 - [x] Righting arm (GZ) computation
 - [x] GZ curve computation
 - [x] Research of equilibrium points
-- [ ] Metacentric height computation at equilibrium points using waterplane
-- [ ] Optimized additional low density static superstructure to enable self-righting
+- [x] Metacentric height at any heel, in 2D and 3D
+- [x] Topology optimization of a low density superstructure to enable self-righting, in 2D and 3D
+- [ ] Structure: a float in one piece, held to the hull
 - [ ] Optimized high density static keel to enable self-righting 
 
 Supported geometries:
 - [x] single 2D closed polygon
 - [x] multiple 2D closed polygons
 - [ ] single 2D NURBS (numerical integration)
-- [ ] 3D meshes
+- [x] 3D meshes, heeled and freely trimmed
 - [ ] 2D polygons with closed holes partially filled (free surface effect)
 
 ## 📚 Credits
@@ -122,6 +143,7 @@ Here are a few code guidelines:
 - We use english for code and comments.
 - We use google style docstring.
 - We use type hinting.  
+- The rules the code is written by are in [AGENTS.md](AGENTS.md), the same for a person and for an assistant.  
 Please be sure to install the pre-commit tool in order to check your code while commiting in order to keep a clean project history.
 ```bash
 pre-commit install
