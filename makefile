@@ -1,4 +1,4 @@
-.PHONY: help install-uv demo format lint typecheck test coverage
+.PHONY: help install-uv demo demo-topology format lint typecheck test coverage
 .DEFAULT_GOAL := help
 
 # Define the version of uv you want to install
@@ -46,6 +46,10 @@ install-uv: ## Install uv project and packages manager
 demo: ## Launch demo scripts
 	uv sync --package hydrostatic
 	uv run examples/hydrostatic_2d_example.py
+
+demo-topology: ## Find the lightest self-righting float, in 2D then in 3D
+	uv run examples/topology_2d.py
+	uv run examples/topology_3d.py
 
 format: ## Format code consistently
 	ruff format

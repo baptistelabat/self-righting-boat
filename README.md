@@ -34,6 +34,7 @@ To install the required dependencies, follow the steps below:
 
 ## 🚀 Usage
 
+### Sections in 2D
 To launch an example, run the following command from root of repository:  
 ```bash
 uv sync --package hydrostatic
@@ -46,6 +47,30 @@ make demo
 ![circle example](docs/source/img/circle_example.png)
 ![catamaran example](docs/source/img/catamaran.png)
 ![catamaran GZ curve example](docs/source/img/GZ_curve.png)
+### The lightest self-righting float
+```bash
+make demo-topology
+```
+finds where to put the least buoyant material so that a boat rights itself from
+any heel: a 2D section first, then a catamaran in 3D, trimming freely, whose
+float is written as an STL file. How it works is told in
+[`hydrostatic.topology`](packages/hydrostatic/src/hydrostatic/topology.py), and
+the hydrostatics under it in
+[`hydrostatic.flotation`](packages/hydrostatic/src/hydrostatic/flotation.py).
+
+Good to know:
+- Floats are the better the higher: give material a `cost` that grows with
+  height (structure, windage), or they go to the top of the space allowed.
+- `Design.missing_height` well above zero means that the boat cannot be made
+  self-righting in that space.
+- The 3D example takes a couple of minutes, and ends by checking the STL file's
+  own righting arm. With cells much coarser than its 0.1 m, details are about a
+  cell thick and the surface can fail where the grid does not: refine.
+- There are several local optima. Another smoothing radius or cell size can give
+  another shape: compare them.
+- These two examples let pieces float apart. To hold them to the hull, give
+  `minimize_material` a `Support`.
+
 ## Test
 To launch the complete suite of tests, launch the following command:
 ```bash
@@ -86,8 +111,10 @@ Features:
 - [x] GZ curve computation
 - [x] Research of equilibrium points
 - [x] Metacentric height at any heel, in 2D and 3D
-- [ ] Optimized additional low density static superstructure to enable self-righting
+- [x] Topology optimization of a low density superstructure to enable self-righting, in 2D and 3D
+- [x] Floats held to the hull
 - [x] Self-righting checked in all attitudes, heel and trim together
+- [ ] Strength of the floats and of their links to the hull
 - [ ] Optimized high density static keel to enable self-righting 
 
 Supported geometries:
