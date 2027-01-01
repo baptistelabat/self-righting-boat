@@ -74,7 +74,7 @@ def main() -> None:
     print(
         f"{space.allowed.sum()} cells, {design.evaluations} designs tried "
         f"in {time.perf_counter() - start:.0f} s, "
-        f"righting arms at most {design.missing_arm:.3f} m short"
+        f"center of gravity at most {design.missing_height:.3f} m too high"
     )
 
     mesh = space.mesh(design.fillings)

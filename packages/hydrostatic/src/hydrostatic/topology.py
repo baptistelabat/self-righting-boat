@@ -14,16 +14,23 @@ the optimizer solves a succession of linear programs (SciPy's HiGHS), each
 trusted over steps that lengthen or shorten as it proves right or wrong. Fillings are smoothed then sharpened, the usual "filter
 and projection", so that shapes do not depend on the cells' size and end up
 either full or empty.
+
+Material can be held to the hull (:class:`Support`), and attitudes other than the
+ones of the righting arm curve, where a design would stay capsized, are looked for
+on the way.
 """
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from functools import cached_property
 from typing import Optional
 
 import numpy as np
 import trimesh
-from scipy.ndimage import gaussian_filter
+from scipy.ndimage import gaussian_filter, generate_binary_structure, maximum_filter
 from scipy.optimize import linprog, root_scalar
+from scipy.sparse import coo_array
+from scipy.sparse.linalg import spsolve
 from skimage.measure import marching_cubes
 
 from hydrostatic.flotation import (
@@ -32,32 +39,54 @@ from hydrostatic.flotation import (
     Flotation,
     GridBody,
     MeshBody,
+    float_at_heel,
     righting_arm_curve,
 )
+from hydrostatic.stability import EnergyMap, Rest
 
 # Cells filled less than this are left out of the computation, and of volumes.
 NEGLIGIBLE_FILLING = 1e-6
 # Successive sharpnesses of the projection: nearly none, then nearly a step.
-SHARPNESSES = (1.0, 4.0, 16.0, 64.0)
+# Going from one to the next gently keeps thin links from breaking.
+SHARPNESSES = (1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0)
 # A cell filled more than this is material in the final shape.
 THRESHOLD = 0.5
 # Precision of the filling at which the surface is drawn.
 LEVEL_TOLERANCE = 1e-4
+# Material this near the hull, in cells, touches it.
+CONTACT_TOLERANCE = 1e-3
+# Smaller pieces, in cells, are crumbs that cutting the hull out left.
+LEAST_PIECE = 0.5
 
 # Nearest to upright and to upside down that the boat is checked [°].
 END_HEEL_DEG = 1.0
 
+# A boat can have several stable trims, above all upside down: its righting arm
+# followed from upright is not enough. Attitudes where a design rests, but should
+# not, are found on the way, and the heels this far from them checked as well [°].
+WATCHED_HEELS_DEG = 45.0
+# Two such attitudes nearer than this, in heel and in trim, are one [°].
+SAME_REST_DEG = 10.0
+# Times the search is resumed, at the end, for a design that still rests capsized.
+MAX_RESUMPTIONS = 4
+
 # Most that a filling changes in a step: at first, at most, and when to stop.
-FIRST_STEP, MAX_STEP, MIN_STEP = 0.3, 0.5, 1e-3
+FIRST_STEP, MAX_STEP, MIN_STEP = 0.2, 0.3, 1e-3
 # A step is taken if it gains this part of what was foretold; the next is
 # longer above GOOD_GAIN, shorter below POOR_GAIN.
 ACCEPTED_GAIN, POOR_GAIN, GOOD_GAIN = 0.05, 0.3, 0.7
 LENGTHEN, SHORTEN = 1.5, 0.4
 # SciPy's linear solvers, the second when the first gives up.
 LINEAR_METHODS = ("highs-ds", "highs-ipm")
-# Part of the design space that is worth a meter of righting arm missing at a
-# heel: more than material could save, so that arms are had first.
+# Part of the design space that is worth a meter too much in the height of the
+# center of gravity at a heel: more than material could save.
 PENALTY_PER_METER = 10.0
+# What a material detached from the hull still conducts, relative to full cells.
+VOID_CONDUCTION = 1e-4
+# Cells half full hold on badly: conduction goes as filling to this power.
+CONDUCTION_POWER = 3.0
+# Height of the center of gravity that is worth holding the material e times worse than wanted [m].
+HOLD_WEIGHT = 0.1
 # The search ends when a step is foretold to gain less than this part.
 RELATIVE_TOLERANCE = 1e-3
 
@@ -82,12 +111,14 @@ class DesignSpace:
         allowed: whether each cell (x, y, z) can receive material
         length: length of a cell along x if not ``cell_size`` [m]; for a 2D
             section, one cell long, that of the section
+        solid: whether each cell is hull, which material can hold to
     """
 
     origin: Array
     cell_size: float
     allowed: np.ndarray
     length: Optional[float] = None
+    solid: np.ndarray = field(default_factory=lambda: np.zeros((1, 1, 1), dtype=bool))
 
     @classmethod
     def around(
@@ -96,6 +127,7 @@ class DesignSpace:
         high: Sequence[float],
         cell_size: float,
         allowed: Callable[[Array], np.ndarray],
+        solid: Optional[Callable[[Array], np.ndarray]] = None,
     ) -> "DesignSpace":
         """Cells filling a box; a section if the box has no length along x.
 
@@ -104,14 +136,22 @@ class DesignSpace:
             high: highest corner [m]
             cell_size: side of a cell [m]
             allowed: says of points, one per row, which can receive material
+            solid: says which are in the hull; by default, none: material holds
+                to nothing
         """
         size = np.subtract(high, low)
         shape = np.maximum(np.rint(size / cell_size).astype(int), 1)
         # Centered in the box, so that a symmetrical one gives symmetrical cells.
         origin = (np.add(low, high) - (shape - 1) * cell_size) / 2
         space = cls(origin, cell_size, np.ones(shape, dtype=bool))
-        mask = np.asarray(allowed(space.centers)).reshape(space.allowed.shape)
-        return replace(space, allowed=mask, length=1.0 if size[0] == 0 else None)
+        points = space.centers
+        full = np.zeros(len(points), dtype=bool) if solid is None else solid(points)
+        return replace(
+            space,
+            allowed=np.asarray(allowed(points) & ~full).reshape(shape),
+            length=1.0 if size[0] == 0 else None,
+            solid=np.asarray(full).reshape(shape),
+        )
 
     @property
     def centers(self) -> Array:
@@ -139,29 +179,62 @@ class DesignSpace:
         grid[self.allowed] = fillings
         return grid
 
-    def mesh(self, fillings: Array) -> trimesh.Trimesh:
-        """Surface of the material (marching cubes), to print or to check.
+    def mesh(
+        self, fillings: Array, hull: Optional[trimesh.Trimesh] = None
+    ) -> trimesh.Trimesh:
+        """Surface of the material (marching cubes), to build or to check.
 
         Its level is such that it holds the material's volume: upside down, a boat
         may need all its float, and the surface at half full cuts corners.
-        """
-        grid = np.pad(self.grid(fillings), 1)
 
-        def surface(level: float) -> trimesh.Trimesh:
+        Args:
+            fillings: how full each cell is
+            hull: if given, the material goes right up to it, and pieces that do
+                not touch it, and crumbs, are left out
+
+        Returns:
+            Surface, empty if nothing touches the hull
+        """
+        grid = self.grid(fillings)
+        wanted = grid.sum() * self.cell_size**3
+        if hull is not None:
+            # Cells stop short of the hull, or overlap it a little: carry the
+            # material on into the hull, then cut it there.
+            beside = generate_binary_structure(3, 1)
+            grid = np.where(self.solid, maximum_filter(grid, footprint=beside), grid)
+        grid = np.pad(grid, 1)
+
+        def pieces(level: float) -> list[trimesh.Trimesh]:
             vertices, faces, _, _ = marching_cubes(
                 grid, level, gradient_direction="ascent"
             )
-            return trimesh.Trimesh(vertices, faces)
+            whole = trimesh.Trimesh(
+                self.origin + self.cell_size * (vertices - 1), faces
+            )
+            if hull is None:
+                return [whole]
+            return [
+                trimesh.boolean.difference([piece, hull]) for piece in whole.split()
+            ]
 
         level = root_scalar(
-            lambda level: surface(level).volume - grid.sum(),
+            lambda level: sum(piece.volume for piece in pieces(level)) - wanted,
             bracket=(LEVEL_TOLERANCE, grid.max() - LEVEL_TOLERANCE),
             xtol=LEVEL_TOLERANCE,
         ).root
-        mesh = surface(level)
-        mesh.apply_scale(self.cell_size)
-        mesh.apply_translation(self.origin - self.cell_size)
-        return mesh
+        found = pieces(level)
+        if hull is not None:
+            reached = hull.nearest.on_surface
+            gap = CONTACT_TOLERANCE * self.cell_size
+            found = [
+                piece
+                for piece in found
+                if piece.volume > LEAST_PIECE * self.cell_volume
+                and reached(piece.vertices)[1].min() < gap
+            ]
+        joined = trimesh.util.concatenate(found) if found else trimesh.Trimesh()
+        assert isinstance(joined, trimesh.Trimesh)
+        return joined
 
 
 @dataclass(frozen=True)
@@ -249,6 +322,20 @@ class Filter:
         grid = self.space.grid(values)
         for axis in self.symmetry_axes:
             grid = (grid + np.flip(grid, axis)) / 2
+        return self._blur(grid)
+
+    @cached_property
+    def _share(self) -> Array:
+        """Part of what is smoothed round each cell that is not hull.
+
+        Smoothed fillings are relative to it: the hull does not count as empty,
+        or material next to it, never full, could not hold to it.
+        """
+        solid = np.broadcast_to(self.space.solid, self.space.allowed.shape)
+        return 1 - self._blur(solid.astype(float))
+
+    def _blur(self, grid: Array) -> Array:
+        """Gaussian smoothing, at the cells which can receive material."""
         # A Gaussian of this width has the spread of a ball of this radius.
         sigma = self.radius / np.sqrt(5) / self.space.cell_size
         # A section goes on alike along x: nothing to smooth that way.
@@ -257,14 +344,113 @@ class Filter:
 
     def __call__(self, variables: Array) -> tuple[Array, Callable[[Array], Array]]:
         """Fillings, and how to bring a gradient on them back to variables."""
-        smooth = self._smooth(variables)
+        smooth = self._smooth(variables) / self._share
         half = np.tanh(self.sharpness / 2)
         bent = np.tanh(self.sharpness * (smooth - 0.5))
         slope = self.sharpness * (1 - bent**2) / (2 * half)
         return (
             (half + bent) / (2 * half),
-            lambda gradient: self._smooth(gradient * slope),
+            lambda gradient: self._smooth(gradient * slope / self._share),
         )
+
+
+@dataclass(frozen=True)
+class Support:
+    """Holds the material to the hull, in as few pieces as touch it.
+
+    The "virtual temperature" method: the material gives off heat and conducts
+    it, and only the hull is cold. What is detached gets very hot; what hangs by
+    thin or long links, hot. The mean temperature is about, for a float of volume
+    V held at a distance H by struts of total section A, V H / A.
+
+    Attributes:
+        pairs: neighboring cells, by their indices among those allowed
+        anchors: cells next to the hull, once per side that touches it
+        cell_size: side of a cell [m]
+        limit: highest mean temperature wanted [m²]
+    """
+
+    pairs: np.ndarray
+    anchors: np.ndarray
+    cell_size: float
+    limit: float
+
+    @classmethod
+    def of(cls, space: DesignSpace, limit: float) -> "Support":
+        """Find which cells touch one another, and the hull.
+
+        Raises:
+            ValueError: if none touches the hull
+        """
+        solid = space.solid
+        number = np.full(space.allowed.shape, -1)
+        number[space.allowed] = np.arange(space.allowed.sum())
+        pairs, anchors = [], []
+        for axis in range(3):
+            ahead = np.moveaxis(number, axis, 0)
+            hard = np.moveaxis(solid, axis, 0)
+            both = (ahead[:-1] >= 0) & (ahead[1:] >= 0)
+            pairs.append(np.column_stack([ahead[:-1][both], ahead[1:][both]]))
+            anchors.append(ahead[:-1][(ahead[:-1] >= 0) & hard[1:]])
+            anchors.append(ahead[1:][(ahead[1:] >= 0) & hard[:-1]])
+        found = np.concatenate(anchors)
+        if len(found) == 0:
+            raise ValueError(
+                "Nothing would hold the material: the space for it must touch the "
+                "hull, and overlap it"
+            )
+        return cls(np.concatenate(pairs), found, space.cell_size, limit)
+
+    def excess(self, fillings: Array) -> tuple[float, Array]:
+        """How much better than wanted the material is held, and its gradient.
+
+        Returns:
+            Logarithm of the limit over the mean temperature, and its derivative
+            with respect to each filling
+        """
+        # Rounding can leave them just below zero.
+        fillings = fillings.clip(0, 1)
+        count, (first, second) = len(fillings), self.pairs.T
+        half = CONDUCTION_POWER / 2
+        # A link is as good as both its ends are full.
+        links = (fillings[first] * fillings[second]) ** half + VOID_CONDUCTION
+        holds = fillings[self.anchors] ** CONDUCTION_POWER + VOID_CONDUCTION
+        diagonal = (
+            np.bincount(first, links, count)
+            + np.bincount(second, links, count)
+            + np.bincount(self.anchors, holds, count)
+        )
+        every = np.arange(count)
+        matrix = coo_array(
+            (
+                np.concatenate([diagonal, -links, -links]),
+                (
+                    np.concatenate([every, first, second]),
+                    np.concatenate([every, second, first]),
+                ),
+            ),
+            shape=(count, count),
+        ).tocsc()
+        # Symmetrical, hence its own adjoint. In units of a cell, then in m².
+        heat = spsolve(matrix, fillings, permc_spec="MMD_AT_PLUS_A")
+        total, filled = float(heat @ fillings), float(fillings.sum())
+        mean = total / filled * self.cell_size**2
+
+        drops = (heat[first] - heat[second]) ** 2 * half
+        drops *= (fillings[first] * fillings[second]) ** (half - 1)
+        slope = (
+            2 * heat
+            - np.bincount(first, drops * fillings[second], count)
+            - np.bincount(second, drops * fillings[first], count)
+            - np.bincount(
+                self.anchors,
+                CONDUCTION_POWER
+                * fillings[self.anchors] ** (CONDUCTION_POWER - 1)
+                * heat[self.anchors] ** 2,
+                count,
+            )
+        )
+        return float(np.log(self.limit / mean)), 1 / filled - slope / total
 
 
 @dataclass(frozen=True)
@@ -275,8 +461,8 @@ class Design:
         space: cells
         fillings: how full each is, nearly 0 or 1
         evaluations: how many designs were tried
-        missing_arm: most that a righting arm falls short of the margin [m], by
-            the optimizer's own count: well above zero, the boat cannot be made
+        missing_height: how much too high the center of gravity is for the margin
+            [m], by the optimizer's own count: well above zero, the boat cannot be made
             self-righting in this space (often a heel at which its center of
             gravity is past its hull before any material reaches the water)
     """
@@ -284,7 +470,7 @@ class Design:
     space: DesignSpace
     fillings: Array
     evaluations: int
-    missing_arm: float
+    missing_height: float
 
     @property
     def solid(self) -> Array:
@@ -299,7 +485,8 @@ class Design:
 
 @dataclass(frozen=True)
 class _Evaluation:
-    """Part of the space filled (by cost), arms beyond those needed, and their gradients."""
+    """Part of the space filled (by cost), what exceeds the margins (spare heights
+    of the center of gravity, hold on the hull), and their gradients."""
 
     filled: float
     excess: Array
@@ -308,7 +495,7 @@ class _Evaluation:
 
     @property
     def merit(self) -> float:
-        """To minimize: material, and the arms missing."""
+        """To minimize: material, and what is missing."""
         return self.filled - PENALTY_PER_METER * float(self.excess.clip(max=0).sum())
 
 
@@ -320,7 +507,8 @@ def minimize_material(
     radius: float,
     cost: Optional[Callable[[Array], Array]] = None,
     symmetry_axes: tuple[int, ...] = (1,),
-    max_steps: int = 40,
+    max_steps: int = 8,
+    support: Optional[Support] = None,
 ) -> Design:
     """The least, or least costly, material with which a boat rights itself from every heel.
 
@@ -329,50 +517,66 @@ def minimize_material(
         space: where material can go
         heels: heels at which the boat must right itself, within ]0, π[
             (:func:`heels_to_check`) [rad]
-        margin: the righting arm must be this times the heel's sine [m]: the
-            center of gravity could be higher by as much
+        margin: how much higher the center of gravity could be [m]: the righting
+            arm must be this times the heel's sine
         radius: radius of smoothing [m], about the least thickness
         cost: relative cost of material at points, one per row; the same
             everywhere by default. Floats being the better the higher, without a
             cost for height (structure, windage) they go to the top of the space
         symmetry_axes: axes (0 for x, 1 for y) across which both sides are alike
         max_steps: most designs tried at each sharpness
+        support: holds the material to the hull; by default, nothing does
     """
-    heels = np.asarray(heels)
+    heels = np.asarray(heels, dtype=float)
     free_trim = not space.is_section
     variables = np.full(int(space.allowed.sum()), THRESHOLD)
     costs = np.ones(len(variables)) if cost is None else cost(space.centers)
     costs = costs / costs.sum()
     evaluations = 0
+    watched: list[Rest] = []
 
     def evaluate(variables: Array, fill: Filter) -> _Evaluation:
         nonlocal evaluations
         evaluations += 1
         fillings, pull_back = fill(variables)
         material = space.body(fillings)
-        flotations = righting_arm_curve(
-            *boat.loaded(material), heels, free_trim=free_trim
-        )
+        loaded = boat.loaded(material)
+        flotations = righting_arm_curve(*loaded, heels, free_trim=free_trim)
+        for rest in watched:
+            near = np.abs(heels - np.deg2rad(abs(rest.heel_deg))) <= np.deg2rad(
+                WATCHED_HEELS_DEG
+            )
+            flotations += [
+                float_at_heel(*loaded, heel, trim=np.deg2rad(rest.trim_deg))
+                for heel in heels[near]
+            ]
+        # Arms over the heel's sine: how much higher the center of gravity could
+        # be. Near upside down, arms are tiny but matter as much as elsewhere.
+        excess = [
+            flotation.righting_arm / np.sin(flotation.heel) - margin
+            for flotation in flotations
+        ]
+        gradients = [
+            space.cell_volume
+            / np.sin(flotation.heel)
+            * righting_arm_gradient(
+                flotation, material, boat.material_density, free_trim
+            )
+            for flotation in flotations
+        ]
+        if support is not None:
+            held, held_gradient = support.excess(fillings)
+            excess.append(HOLD_WEIGHT * held)
+            gradients.append(HOLD_WEIGHT * held_gradient)
         return _Evaluation(
             filled=float(costs @ fillings),
-            excess=np.array([flotation.righting_arm for flotation in flotations])
-            - margin * np.sin(heels),
+            excess=np.array(excess),
             filled_gradient=pull_back(costs),
-            excess_gradient=space.cell_volume
-            * np.array(
-                [
-                    pull_back(
-                        righting_arm_gradient(
-                            flotation, material, boat.material_density, free_trim
-                        )
-                    )
-                    for flotation in flotations
-                ]
-            ),
+            excess_gradient=np.array([pull_back(gradient) for gradient in gradients]),
         )
 
-    for sharpness in SHARPNESSES:
-        fill = Filter(space, radius, sharpness, symmetry_axes)
+    def improve(variables: Array, fill: Filter) -> tuple[Array, _Evaluation]:
+        """Go down from a design, step by step."""
         current = evaluate(variables, fill)
         step = FIRST_STEP
         for _ in range(max_steps):
@@ -392,9 +596,37 @@ def minimize_material(
                 step = min(step * LENGTHEN, MAX_STEP)
             elif gain < POOR_GAIN:
                 step *= SHORTEN
+        return variables, current
 
-    missing_arm = max(0.0, -float(current.excess.min()))
-    return Design(space, fill(variables)[0], evaluations, missing_arm)
+    def watch(variables: Array, fill: Filter) -> bool:
+        """Look for attitudes where a design rests capsized; whether some are new."""
+        if not free_trim:
+            return False
+        before = len(watched)
+        loaded = boat.loaded(space.body(fill(variables)[0]))
+        for rest in EnergyMap(*loaded).rests(raised=margin):
+            known = any(
+                abs(abs(rest.heel_deg) - abs(other.heel_deg)) < SAME_REST_DEG
+                and abs(rest.trim_deg - other.trim_deg) < SAME_REST_DEG
+                for other in watched
+            )
+            if not rest.is_upright and not known:
+                watched.append(rest)
+        return len(watched) > before
+
+    for sharpness in SHARPNESSES:
+        fill = Filter(space, radius, sharpness, symmetry_axes)
+        variables, current = improve(variables, fill)
+        found = watch(variables, fill)
+    for _ in range(MAX_RESUMPTIONS):
+        if not found:
+            break
+        variables, current = improve(variables, fill)
+        found = watch(variables, fill)
+
+    spare = current.excess if support is None else current.excess[:-1]
+    missing_height = max(0.0, -float(spare.min()))
+    return Design(space, fill(variables)[0], evaluations, missing_height)
 
 
 def _best_change(
@@ -403,9 +635,9 @@ def _best_change(
     """Solve the linear program round a design.
 
     Returns:
-        Change of the variables, and the arms still missing after it [m]
+        Change of the variables, and what is still missing after it
     """
-    heels = len(current.excess)
+    wanted = len(current.excess)
     low = np.maximum(-step, -variables)
     high = np.minimum(step, 1 - variables)
     # Each cell counts for little: all times their number, coefficients are
@@ -414,19 +646,19 @@ def _best_change(
     for method in LINEAR_METHODS:
         result = linprog(
             np.append(
-                scale * current.filled_gradient, np.full(heels, PENALTY_PER_METER)
+                scale * current.filled_gradient, np.full(wanted, PENALTY_PER_METER)
             ),
-            A_ub=np.column_stack([-scale * current.excess_gradient, -np.eye(heels)]),
+            A_ub=np.column_stack([-scale * current.excess_gradient, -np.eye(wanted)]),
             b_ub=scale * current.excess,
             bounds=np.column_stack(
                 [
-                    np.append(low, np.zeros(heels)),
-                    np.append(high, np.full(heels, np.inf)),
+                    np.append(low, np.zeros(wanted)),
+                    np.append(high, np.full(wanted, np.inf)),
                 ]
             ),
             method=method,
         )
         if result.success:
-            change = np.clip(result.x[:-heels], low, high)
-            return change, float(result.x[-heels:].sum()) / scale
+            change = np.clip(result.x[:-wanted], low, high)
+            return change, float(result.x[-wanted:].sum()) / scale
     raise RuntimeError(f"Linear program not solved: {result.message}")

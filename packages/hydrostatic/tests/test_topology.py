@@ -13,6 +13,7 @@ from hydrostatic.topology import (
     Boat,
     DesignSpace,
     Filter,
+    Support,
     heels_to_check,
     minimize_material,
     righting_arm_gradient,
@@ -105,7 +106,7 @@ def test_catamaran_is_made_self_righting():
     design = minimize_material(
         CATAMARAN, space, heels_to_check(5), margin=0.1, radius=0.25
     )
-    assert design.missing_arm < 1e-3
+    assert design.missing_height < 1e-3
     # Far less than the space could hold, and nearly all full or empty.
     assert design.volume < 0.05 * space.allowed.sum() * space.cell_volume
     assert design.volume == pytest.approx(
@@ -124,4 +125,44 @@ def test_a_boat_that_cannot_be_righted_is_told():
     design = minimize_material(
         CATAMARAN, space, heels_to_check(20), margin=0.1, radius=0.25
     )
-    assert design.missing_arm > 0.1
+    assert design.missing_height > 0.1
+
+
+def test_gradient_of_support_is_that_of_finite_differences():
+    hull = trimesh.creation.box((1, 1, 1))
+    space = DesignSpace.around(
+        (-0.6, -0.6, -0.2),
+        (0.6, 0.6, 1.2),
+        0.2,
+        lambda points: np.ones(len(points), dtype=bool),
+        solid=hull.contains,
+    )
+    support = Support.of(space, limit=1.0)
+    random = np.random.default_rng(0)
+    fillings = random.uniform(0.1, 0.9, space.allowed.sum())
+    change = random.normal(size=len(fillings))
+    step = 1e-6
+    ahead, behind = (
+        support.excess(fillings + side * step * change)[0] for side in (1, -1)
+    )
+    gradient = support.excess(fillings)[1]
+    assert gradient @ change == pytest.approx((ahead - behind) / (2 * step), rel=1e-5)
+
+
+def test_detached_material_is_badly_held_and_not_drawn():
+    """A post on the hull, and a block in the air above its other side."""
+    hull = trimesh.creation.box(bounds=[(0, 0, 0), (2, 1, 0.55)])
+    space = DesignSpace.around(
+        (0, 0, 0), (2, 1, 2), 0.1, lambda p: np.ones(len(p), dtype=bool), hull.contains
+    )
+    x, _, z = space.centers.T
+    post = (x < 0.5).astype(float)
+    with_block = np.maximum(post, (x > 1.5) & (z > 1.5))
+    support = Support.of(space, limit=4.0)
+    assert support.excess(post)[0] > 0
+    assert support.excess(with_block)[0] < -1
+
+    mesh = space.mesh(with_block, hull)
+    assert mesh.bounds[:, 0] == pytest.approx([0, 0.5], abs=0.06)
+    inside = trimesh.boolean.intersection([mesh, hull])
+    assert inside.volume < 1e-6 * mesh.volume
