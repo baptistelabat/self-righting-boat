@@ -62,6 +62,9 @@ Good to know:
   height (structure, windage), or they go to the top of the space allowed.
 - `Design.missing_arm` well above zero means that the boat cannot be made
   self-righting in that space.
+- The 3D example takes a couple of minutes, and ends by checking the STL file's
+  own righting arm. With cells much coarser than its 0.1 m, details are about a
+  cell thick and the surface can fail where the grid does not: refine.
 - There are several local optima. Another smoothing radius or cell size can give
   another shape: compare them.
 - Nothing holds the material together, nor to the hull: pieces may float apart.
