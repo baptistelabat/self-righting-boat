@@ -131,7 +131,13 @@ def test_command_from_capsizing_to_self_righting(tmp_path, monkeypatch, capsys):
     hull = RealBoat.read(path).hull.mesh
     assert mesh.is_volume
     for piece in mesh.split():
-        assert hull.nearest.on_surface(piece.vertices)[1].min() < 1e-3
+        swollen = (
+            hull.copy()
+            .apply_translation(-hull.centroid)
+            .apply_scale(1.002)
+            .apply_translation(hull.centroid)
+        )
+        assert trimesh.boolean.intersection([piece, swollen]).volume > 0
     inside = trimesh.boolean.intersection([mesh, hull])
     assert inside.volume < 1e-4 * mesh.volume
 

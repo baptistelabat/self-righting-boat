@@ -150,6 +150,25 @@ class MeshBody:
         project[1:, 0] = apex
         return Immersion(volume, moment, project @ facing @ project.T)
 
+    def contains(self, points: Array) -> np.ndarray:
+        """Whether each point, one per row, is inside (its winding number)."""
+        corners = self._faces[0]
+        inside = np.empty(len(points), dtype=bool)
+        for index, point in enumerate(points):
+            a, b, c = np.moveaxis(corners - point, 1, 0)
+            la, lb, lc = (np.sqrt(np.einsum("ij,ij->i", v, v)) for v in (a, b, c))
+            # Solid angles of the faces (Van Oosterom and Strackee, 1983): 4 pi
+            # in all seen from inside, none from outside.
+            volume = np.einsum("ij,ij->i", a, np.cross(b, c))
+            around = (
+                la * lb * lc
+                + np.einsum("ij,ij->i", a, b) * lc
+                + np.einsum("ij,ij->i", b, c) * la
+                + np.einsum("ij,ij->i", c, a) * lb
+            )
+            inside[index] = 2 * np.arctan2(volume, around).sum() > 2 * np.pi
+        return inside
+
     def extent(self, up: Array) -> tuple[float, float]:
         heights = self.mesh.vertices @ up
         return float(heights.min()), float(heights.max())

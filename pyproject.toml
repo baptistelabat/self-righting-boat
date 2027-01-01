@@ -29,7 +29,10 @@ members = ["packages/*"]
 files = [
     "packages/hydrostatic/src/hydrostatic/boat_file.py",
     "packages/hydrostatic/src/hydrostatic/cli.py",
+    "packages/hydrostatic/src/hydrostatic/design.py",
     "packages/hydrostatic/src/hydrostatic/flotation.py",
+    "packages/hydrostatic/src/hydrostatic/generic_hulls.py",
+    "packages/hydrostatic/src/hydrostatic/web.py",
     "packages/hydrostatic/src/hydrostatic/stability.py",
     "packages/hydrostatic/src/hydrostatic/topology.py",
 ]

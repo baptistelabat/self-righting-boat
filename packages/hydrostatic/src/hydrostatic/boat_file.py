@@ -21,7 +21,7 @@ from annotated_types import Gt
 from manifold3d import Manifold, Mesh
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from hydrostatic.flotation import Array, MeshBody
+from hydrostatic.flotation import Array, Assembly, MeshBody
 from hydrostatic.topology import Boat, DesignSpace
 
 SEA_WATER_DENSITY = 1025.0  # [kg/m³]
@@ -37,6 +37,8 @@ CUT_TOLERANCE = 1e-3
 LEAST_CUT_AREA = 0.2
 # Thinner than this, in cells, a float loses volume when its surface is drawn.
 LEAST_CELLS_THICK = 2
+# The optimizer works on a hull simplified to this part of a cell.
+HULL_TOLERANCE_CELLS = 0.1
 
 Position = tuple[float, float, float]
 Positive = Annotated[float, Gt(0)]
@@ -151,7 +153,16 @@ class RealBoat:
             ValueError: if something in them is wrong
         """
         file = BoatFile.model_validate(tomllib.loads(path.read_text("utf-8")))
-        mesh = trimesh.load_mesh(path.parent / file.hull.mesh)
+        return cls.of(file, trimesh.load_mesh(path.parent / file.hull.mesh))
+
+    @classmethod
+    def of(cls, file: BoatFile, mesh: trimesh.Trimesh) -> "RealBoat":
+        """A boat, from what its file says and its hull's mesh, as in its file.
+
+        Raises:
+            ValueError: if something in them is wrong
+        """
+        mesh = mesh.copy()
         if not mesh.is_watertight:
             raise ValueError(
                 f"{file.hull.mesh} is not watertight: close its holes first, "
@@ -193,6 +204,17 @@ class RealBoat:
         fewer faces: quicker to float."""
         return replace(self.boat, hull=MeshBody(simplified(self.hull.mesh, tolerance)))
 
+    def with_float(self, mesh: trimesh.Trimesh) -> tuple[Assembly, float, Array]:
+        """The boat with a float, from its surface rather than the optimizer's
+        cells: the body, its displacement [m³] and its center of gravity [m]."""
+        bare = self.boat
+        added = mesh.volume * bare.material_density
+        displacement = bare.displacement + added
+        center: Array = (
+            bare.displacement * bare.center_of_gravity + added * mesh.center_mass
+        ) / displacement
+        return Assembly([self.hull, MeshBody(mesh)]), displacement, center
+
     def design_space(self, buoyancy: Buoyancy) -> DesignSpace:
         """Cells where material may go: in the box, out of the hull."""
 
@@ -207,7 +229,7 @@ class RealBoat:
             buoyancy.high,
             buoyancy.cell,
             allowed,
-            solid=self.hull.mesh.contains,
+            solid=self.simplified(buoyancy.cell * HULL_TOLERANCE_CELLS).hull.contains,
         )
         if not space.allowed.any():
             raise ValueError("No room for buoyancy: its box is all hull or kept clear")

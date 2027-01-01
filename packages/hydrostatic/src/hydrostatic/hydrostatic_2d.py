@@ -5,7 +5,6 @@ from typing import Any
 
 import numpy as np
 from scipy.optimize import bisect
-import matplotlib.pyplot as plt
 
 
 def close_curve(curve_points: list[list[float]]) -> list[list[float]]:
@@ -336,6 +335,8 @@ def compute_righting_arm(
     )
 
     if plot:
+        import matplotlib.pyplot as plt
+
         # (Optional) Plot the curve and submerged region
         curve_x, curve_y = zip(*shifted_points)
         plt.fill(curve_x, curve_y, color="red", alpha=0.1, edgecolor="black")
@@ -450,6 +451,8 @@ def compute_righting_arm_curve(
     potential_energy = potential_energy - np.min(potential_energy)
 
     if plot:
+        import matplotlib.pyplot as plt
+
         plt.title("GZ curve")
         plt.plot(angles_deg, righting_arms, label="GZ")
         plt.grid()

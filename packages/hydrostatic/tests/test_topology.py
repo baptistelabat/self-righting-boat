@@ -135,7 +135,7 @@ def test_gradient_of_support_is_that_of_finite_differences():
         (0.6, 0.6, 1.2),
         0.2,
         lambda points: np.ones(len(points), dtype=bool),
-        solid=hull.contains,
+        solid=MeshBody(hull).contains,
     )
     support = Support.of(space, limit=1.0)
     random = np.random.default_rng(0)
@@ -153,7 +153,11 @@ def test_detached_material_is_badly_held_and_not_drawn():
     """A post on the hull, and a block in the air above its other side."""
     hull = trimesh.creation.box(bounds=[(0, 0, 0), (2, 1, 0.55)])
     space = DesignSpace.around(
-        (0, 0, 0), (2, 1, 2), 0.1, lambda p: np.ones(len(p), dtype=bool), hull.contains
+        (0, 0, 0),
+        (2, 1, 2),
+        0.1,
+        lambda p: np.ones(len(p), dtype=bool),
+        MeshBody(hull).contains,
     )
     x, _, z = space.centers.T
     post = (x < 0.5).astype(float)

@@ -13,11 +13,11 @@ dependencies = [
     "trimesh>=4.6.4",
     "mapbox-earcut>=1.0.3",
     "scikit-image>=0.25",
-    # Meshes: points inside, cutting one out of another, simplifying.
-    "rtree>=1.3",
+    # Meshes: cutting one out of another, simplifying.
     "manifold3d>=3.0",
     # Boat files: checked entries.
     "pydantic>=2.10",
+    "tomli-w>=1.2",
 ]
 
 [project.scripts]

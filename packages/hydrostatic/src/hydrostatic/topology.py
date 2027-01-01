@@ -53,9 +53,8 @@ SHARPNESSES = (1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0)
 THRESHOLD = 0.5
 # Precision of the filling at which the surface is drawn.
 LEVEL_TOLERANCE = 1e-4
-# Material this near the hull, in cells, touches it.
-CONTACT_TOLERANCE = 1e-3
-# Smaller pieces, in cells, are crumbs that cutting the hull out left.
+# Smaller pieces, in cells, are crumbs that cutting the hull out left; and a
+# piece that overlaps the hull by less does not hold to it.
 LEAST_PIECE = 0.5
 
 # Nearest to upright and to upside down that the boat is checked [°].
@@ -196,6 +195,8 @@ class DesignSpace:
             Surface, empty if nothing touches the hull
         """
         grid = self.grid(fillings)
+        if grid.max() < NEGLIGIBLE_FILLING:
+            return trimesh.Trimesh()
         wanted = grid.sum() * self.cell_size**3
         if hull is not None:
             # Cells stop short of the hull, or overlap it a little: carry the
@@ -204,7 +205,9 @@ class DesignSpace:
             grid = np.where(self.solid, maximum_filter(grid, footprint=beside), grid)
         grid = np.pad(grid, 1)
 
-        def pieces(level: float) -> list[trimesh.Trimesh]:
+        crumb = LEAST_PIECE * self.cell_volume
+
+        def pieces(level: float, held_only: bool) -> list[trimesh.Trimesh]:
             vertices, faces, _, _ = marching_cubes(
                 grid, level, gradient_direction="ascent"
             )
@@ -213,25 +216,21 @@ class DesignSpace:
             )
             if hull is None:
                 return [whole]
-            return [
-                trimesh.boolean.difference([piece, hull]) for piece in whole.split()
-            ]
+            cut = []
+            for piece in whole.split():
+                rest = trimesh.boolean.difference([piece, hull])
+                # Carried on into the hull, what touches it overlaps it.
+                touches = rest.volume < piece.volume - crumb
+                if rest.volume > crumb and (touches or not held_only):
+                    cut.append(rest)
+            return cut
 
         level = root_scalar(
-            lambda level: sum(piece.volume for piece in pieces(level)) - wanted,
+            lambda level: sum(piece.volume for piece in pieces(level, False)) - wanted,
             bracket=(LEVEL_TOLERANCE, grid.max() - LEVEL_TOLERANCE),
             xtol=LEVEL_TOLERANCE,
         ).root
-        found = pieces(level)
-        if hull is not None:
-            reached = hull.nearest.on_surface
-            gap = CONTACT_TOLERANCE * self.cell_size
-            found = [
-                piece
-                for piece in found
-                if piece.volume > LEAST_PIECE * self.cell_volume
-                and reached(piece.vertices)[1].min() < gap
-            ]
+        found = pieces(level, held_only=True)
         joined = trimesh.util.concatenate(found) if found else trimesh.Trimesh()
         assert isinstance(joined, trimesh.Trimesh)
         return joined
@@ -410,6 +409,9 @@ class Support:
         """
         # Rounding can leave them just below zero.
         fillings = fillings.clip(0, 1)
+        if fillings.max() < NEGLIGIBLE_FILLING:
+            # A boat that needs no float: there is nothing to hold.
+            return 0.0, np.zeros(len(fillings))
         count, (first, second) = len(fillings), self.pairs.T
         half = CONDUCTION_POWER / 2
         # A link is as good as both its ends are full.
@@ -509,6 +511,7 @@ def minimize_material(
     symmetry_axes: tuple[int, ...] = (1,),
     max_steps: int = 8,
     support: Optional[Support] = None,
+    report: Optional[Callable[[float, Array], None]] = None,
 ) -> Design:
     """The least, or least costly, material with which a boat rights itself from every heel.
 
@@ -526,6 +529,8 @@ def minimize_material(
         symmetry_axes: axes (0 for x, 1 for y) across which both sides are alike
         max_steps: most designs tried at each sharpness
         support: holds the material to the hull; by default, nothing does
+        report: told how far the search is, from 0 to 1, and the fillings, as it
+            goes
     """
     heels = np.asarray(heels, dtype=float)
     free_trim = not space.is_section
@@ -539,6 +544,8 @@ def minimize_material(
         nonlocal evaluations
         evaluations += 1
         fillings, pull_back = fill(variables)
+        if report is not None:
+            report(min(evaluations / (len(SHARPNESSES) * (max_steps + 1)), 1), fillings)
         material = space.body(fillings)
         loaded = boat.loaded(material)
         flotations = righting_arm_curve(*loaded, heels, free_trim=free_trim)
@@ -586,7 +593,7 @@ def minimize_material(
                 + current.filled_gradient @ change
                 + PENALTY_PER_METER * missing
             )
-            if foretold < RELATIVE_TOLERANCE * current.filled or step < MIN_STEP:
+            if foretold <= RELATIVE_TOLERANCE * current.filled or step < MIN_STEP:
                 break
             tried = evaluate(variables + change, fill)
             gain = (current.merit - tried.merit) / foretold

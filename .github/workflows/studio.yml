@@ -1,0 +1,77 @@
+# Build Self-righting Studio, try it in a browser, and publish develop's on GitHub
+# Pages. Pages must be on, in the repository's settings, with "GitHub Actions" as
+# its source: until then, only the last job fails.
+name: Self-righting Studio
+on:
+  push:
+    branches: [develop]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: studio-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the site
+        run: make studio
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/site
+
+  try:
+    needs: build
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [hulls, search]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v4
+        with:
+          name: github-pages
+      - name: Unpack the site
+        run: mkdir web/site && tar xf artifact.tar -C web/site
+      - name: Use it in the runner's own Chrome
+        run: |
+          uv run --with playwright python web/smoke_test.py ${{ matrix.what }} \
+            --chromium "$(command -v google-chrome)"
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-${{ matrix.what }}
+          path: web/screenshots
+          if-no-files-found: ignore
+          retention-days: 7
+
+  publish:
+    needs: try
+    if: github.ref == 'refs/heads/develop' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

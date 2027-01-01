@@ -1,0 +1,10 @@
+{
+  "name": "self-righting-studio",
+  "private": true,
+  "description": "Self-righting Studio: hydrostatic in the browser. Only the libraries served with the page come from here; see build.py.",
+  "license": "MPL-2.0",
+  "devDependencies": {
+    "manifold-3d": "4.0.0",
+    "three": "0.170.0"
+  }
+}

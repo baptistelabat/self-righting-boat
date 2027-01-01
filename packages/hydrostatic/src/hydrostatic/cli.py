@@ -9,53 +9,16 @@ import os
 import sys
 from collections.abc import Mapping
 from concurrent.futures import ProcessPoolExecutor, as_completed
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 import numpy as np
 import trimesh
 from matplotlib.figure import Figure
 
-from hydrostatic.boat_file import Buoyancy, RealBoat
-from hydrostatic.flotation import Array, Assembly, MeshBody
+from hydrostatic.boat_file import RealBoat
+from hydrostatic.design import SLENDERNESSES, find_float
 from hydrostatic.stability import HEELS_DEG, Stability, signed_degrees
-from hydrostatic.topology import Support, heels_to_check, minimize_material
-
-HEEL_STEP_DEG = 10.0  # between heels that the optimizer checks
-# Most that the center of gravity can be off the centerline when optimizing,
-# relative to the beam: floats are alike on both sides.
-MAX_OFF_CENTER = 1e-3
-# How long and thin the links from float to hull can be: the optimizer's limit on
-# volume x distance / section, relative to the squared height of the space. Each
-# leads to another shape, and the best is not known beforehand: all are tried.
-SLENDERNESSES = (0.25, 0.5, 0.75, 1.0)
-# The optimizer works on a hull simplified to this part of a cell.
-HULL_TOLERANCE_CELLS = 0.1
-# Spare height lost from the optimizer's cells and heels to the float's surface and
-# to all attitudes, in cells: asked on top of the margin. About what was seen.
-SURFACE_ALLOWANCE_CELLS = 0.5
-
-
-@dataclass(frozen=True)
-class Candidate:
-    """A float, cut to the hull's shape, and the boat's stability with it.
-
-    Neither exists if nothing that was found touches the hull.
-    """
-
-    mesh: Optional[trimesh.Trimesh]
-    stability: Optional[Stability]
-
-    def rank(self, margin: float) -> tuple[int, float]:
-        """The lower the better: first the floats which give the margin asked [m],
-        then those which just work, the lightest first; then the others, the
-        nearest to work first."""
-        if self.mesh is None or self.stability is None:
-            return 3, 0.0
-        if not self.stability.is_self_righting:
-            return 2, -self.stability.spare_height
-        return int(self.stability.spare_height < margin), float(self.mesh.volume)
 
 
 def describe(boat: RealBoat, stability: Stability) -> str:
@@ -101,50 +64,6 @@ def describe(boat: RealBoat, stability: Stability) -> str:
             else f"Stability is lost past {heel:.0f}°"
         )
     return "\n".join(lines)
-
-
-def find_float(boat: RealBoat, buoyancy: Buoyancy, slenderness: float) -> Candidate:
-    """Little buoyancy that makes a boat self-righting, cut to its hull's shape.
-
-    Args:
-        boat: the boat
-        buoyancy: what may be added
-        slenderness: of its links to the hull, see ``SLENDERNESSES``
-    """
-    doubles_at = buoyancy.cost_doubles_at
-
-    def cost(points: Array) -> Array:
-        """Relative cost of material, growing with height."""
-        if doubles_at is None:
-            return np.ones(len(points))
-        return np.asarray(1 + (points[:, 2] / doubles_at) ** 2)
-
-    space = boat.design_space(buoyancy)
-    height = buoyancy.high[2] - buoyancy.low[2]
-    design = minimize_material(
-        boat.simplified(buoyancy.cell * HULL_TOLERANCE_CELLS),
-        space,
-        heels_to_check(HEEL_STEP_DEG),
-        buoyancy.margin + SURFACE_ALLOWANCE_CELLS * buoyancy.cell,
-        buoyancy.thickness,
-        cost,
-        support=Support.of(space, slenderness * height**2),
-    )
-    mesh = space.mesh(design.fillings, boat.hull.mesh)
-    if mesh.is_empty:
-        return Candidate(None, None)
-    return Candidate(mesh, with_float(boat, mesh, buoyancy.density))
-
-
-def with_float(boat: RealBoat, mesh: trimesh.Trimesh, density: float) -> Stability:
-    """Stability with a float, from its surface rather than the optimizer's cells."""
-    bare = boat.boat
-    added = mesh.volume * density / boat.file.water_density
-    displacement = bare.displacement + added
-    center = (
-        bare.displacement * bare.center_of_gravity + added * mesh.center_mass
-    ) / displacement
-    return Stability.of(Assembly([boat.hull, MeshBody(mesh)]), displacement, center)
 
 
 def write_curves(folder: Path, curves: Mapping[str, Stability]) -> None:
@@ -208,12 +127,6 @@ def optimize(boat: RealBoat, folder: Path) -> bool:
         print("\nNo float is needed.")
         return True
 
-    beam = boat.hull.mesh.extents[1]
-    if abs(boat.boat.center_of_gravity[1]) > MAX_OFF_CENTER * beam:
-        raise ValueError(
-            "The center of gravity must be on the centerline to look for a float, "
-            f"it is at y = {boat.boat.center_of_gravity[1]:.3f} m"
-        )
     print("\nLooking for floats, this takes minutes:", flush=True)
     candidates = []
     with ProcessPoolExecutor(min(len(SLENDERNESSES), os.cpu_count() or 1)) as pool:
