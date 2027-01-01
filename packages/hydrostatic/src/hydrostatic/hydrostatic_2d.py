@@ -5,7 +5,6 @@ from typing import Any
 
 import numpy as np
 from scipy.optimize import bisect
-import matplotlib.pyplot as plt
 
 
 def close_curve(curve_points: list[list[float]]) -> list[list[float]]:
@@ -199,9 +198,21 @@ def compute_submerged_area_and_centroid(
     x, y, x_flotations = compute_submerged_points_and_segments(curve_points)
 
     area, cx, cy = compute_area_and_centroid(x, y)
-    if area > 0:
+    flotation_length = sum(right - left for left, right in x_flotations)
+    if area > 0 and flotation_length > 0:
+        # Middle of the waterline. Turning by a small angle sinks each point of
+        # the waterline in proportion to its distance from the axis: only round
+        # this one does as much go in on one side as comes out on the other, and
+        # the displacement stay the same. Once heeled, it is not above the center
+        # of buoyancy, cx.
+        x_flotation_center = (
+            sum((right**2 - left**2) / 2 for left, right in x_flotations)
+            / flotation_length
+        )
         metacentric_radius = (
-            compute_flotation_segments_inertia(x_flotations=x_flotations, x_center=cx)
+            compute_flotation_segments_inertia(
+                x_flotations=x_flotations, x_center=x_flotation_center
+            )
             / area
         )
     else:
@@ -327,6 +338,8 @@ def compute_righting_arm(
     )
 
     if plot:
+        import matplotlib.pyplot as plt
+
         # (Optional) Plot the curve and submerged region
         curve_x, curve_y = zip(*shifted_points)
         plt.fill(curve_x, curve_y, color="red", alpha=0.1, edgecolor="black")
@@ -441,6 +454,8 @@ def compute_righting_arm_curve(
     potential_energy = potential_energy - np.min(potential_energy)
 
     if plot:
+        import matplotlib.pyplot as plt
+
         plt.title("GZ curve")
         plt.plot(angles_deg, righting_arms, label="GZ")
         plt.grid()

@@ -462,3 +462,35 @@ def test_find_equilibrium_points():
         plot=False,
     )
     numpy.testing.assert_almost_equal(eq, [-90, 0, 90, 180])
+
+
+BOX = close_curve([[-1, 0], [1, 0], [1, 1], [-1, 1]])
+CATAMARAN = join_polygons(
+    [
+        close_curve([[x - 0.25, 0], [x + 0.25, 0], [x + 0.25, 1], [x - 0.25, 1]])
+        for x in (-1.25, 1.25)
+    ]
+)
+
+
+@pytest.mark.parametrize(
+    "hull, target_area, heel_deg",
+    [(BOX, 0.9, heel_deg) for heel_deg in (0, 7, 45, 133, 175)]
+    + [(CATAMARAN, 0.5, heel_deg) for heel_deg in (0, 10, 20)],
+)
+def test_metacentric_height_is_the_slope_of_righting_arm(hull, target_area, heel_deg):
+    """Heeled too, when flotation is no longer centered over buoyancy."""
+
+    def righting_arm(angle_deg):
+        angle = np.deg2rad(angle_deg)
+        return compute_righting_arm(
+            curve_points=rotate(hull, angle),
+            target_area=target_area,
+            center_of_gravity=rotate([[0.1, 0.4]], angle)[0],
+        )
+
+    step_deg = 0.01
+    slope = (
+        righting_arm(heel_deg + step_deg)[0] - righting_arm(heel_deg - step_deg)[0]
+    ) / np.deg2rad(2 * step_deg)
+    assert righting_arm(heel_deg)[1] == pytest.approx(slope, abs=1e-3)
