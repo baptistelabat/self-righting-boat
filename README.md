@@ -85,7 +85,7 @@ Features:
 - [x] Righting arm (GZ) computation
 - [x] GZ curve computation
 - [x] Research of equilibrium points
-- [ ] Metacentric height computation at equilibrium points using waterplane
+- [x] Metacentric height at any heel, in 2D and 3D
 - [ ] Optimized additional low density static superstructure to enable self-righting
 - [ ] Optimized high density static keel to enable self-righting 
 
@@ -93,7 +93,7 @@ Supported geometries:
 - [x] single 2D closed polygon
 - [x] multiple 2D closed polygons
 - [ ] single 2D NURBS (numerical integration)
-- [ ] 3D meshes
+- [x] 3D meshes, heeled and freely trimmed
 - [ ] 2D polygons with closed holes partially filled (free surface effect)
 
 ## 📚 Credits

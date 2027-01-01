@@ -16,6 +16,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "coverage>=7.6.10",
+    "mypy>=1.16.0",
     "pre-commit>=4.1.0",
     "pytest>=8.3.4",
     "ruff>=0.9.3",
@@ -23,3 +24,15 @@ dev = [
 
 [tool.uv.workspace]
 members = ["packages/*"]
+
+[tool.mypy]
+files = [
+    "packages/hydrostatic/src/hydrostatic/flotation.py",
+]
+# The 2D code dates from before types were checked.
+follow_imports = "silent"
+
+# Libraries without type information.
+[[tool.mypy.overrides]]
+module = ["manifold3d.*", "scipy.*", "shapely.*", "skimage.*", "trimesh.*"]
+ignore_missing_imports = true
