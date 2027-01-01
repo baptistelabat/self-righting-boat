@@ -469,7 +469,7 @@ def optimize_polygon(
         constraints.append(
             {
                 "type": "ineq",
-                "fun": lambda optim_vars: stability_constraint(
+                "fun": lambda optim_vars, angle_deg=angle_deg: stability_constraint(
                     optim_vars, angle_deg=angle_deg
                 ),
             }
@@ -485,7 +485,8 @@ def optimize_polygon(
             constraints.append(
                 {
                     "type": "ineq",
-                    "fun": lambda optim_vars: -stability_constraint(
+                    "fun": lambda optim_vars,
+                    angle_deg=angle_deg: -stability_constraint(
                         optim_vars, angle_deg=angle_deg
                     ),
                 }
