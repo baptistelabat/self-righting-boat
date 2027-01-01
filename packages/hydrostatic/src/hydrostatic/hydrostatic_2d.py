@@ -199,9 +199,18 @@ def compute_submerged_area_and_centroid(
     x, y, x_flotations = compute_submerged_points_and_segments(curve_points)
 
     area, cx, cy = compute_area_and_centroid(x, y)
-    if area > 0:
+    flotation_length = sum(right - left for left, right in x_flotations)
+    if area > 0 and flotation_length > 0:
+        # Heeling at constant displacement turns the boat round the center of
+        # its flotation, which is not above the center of buoyancy once heeled.
+        x_center = (
+            sum((right**2 - left**2) / 2 for left, right in x_flotations)
+            / flotation_length
+        )
         metacentric_radius = (
-            compute_flotation_segments_inertia(x_flotations=x_flotations, x_center=cx)
+            compute_flotation_segments_inertia(
+                x_flotations=x_flotations, x_center=x_center
+            )
             / area
         )
     else:
