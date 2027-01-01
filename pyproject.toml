@@ -28,6 +28,7 @@ members = ["packages/*"]
 [tool.mypy]
 files = [
     "packages/hydrostatic/src/hydrostatic/flotation.py",
+    "packages/hydrostatic/src/hydrostatic/stability.py",
 ]
 # The 2D code dates from before types were checked.
 follow_imports = "silent"
