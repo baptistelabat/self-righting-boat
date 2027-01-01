@@ -1,0 +1,51 @@
+# A Mini 6.50 hull without its keel, as for a kiteboat.
+#
+# The hull is real, THE MASSES ARE PLACEHOLDERS: weigh yours.
+#
+# Positions are in meters, in the boat's axes, whatever those of the mesh:
+#   x forward from the stern, y sideways from the centerline,
+#   z up from the lowest point of the hull.
+
+name = "Mini 6.50 without keel"
+water_density = 1025  # [kg/m³], 1000 in fresh water
+
+[hull]
+mesh = "half_hull.stl"  # watertight; path from this file
+unit = "cm"             # of the mesh: m, cm, mm, in or ft
+forward = "-x"          # where the bow points in the mesh
+up = "+z"
+half = true             # one side only, cut on the centerline
+
+# Everything on board, hull included. One entry with the total will do.
+[[masses]]
+name = "hull and deck"
+mass = 500  # [kg]
+position = [2.8, 0, 0.6]
+
+[[masses]]
+name = "equipment"
+mass = 250
+position = [2.8, 0, 0.5]
+
+[[masses]]
+name = "crew"
+mass = 150
+position = [1.5, 0, 1.1]
+
+# Where water would come in: the heel at which each goes under is reported.
+[[openings]]
+name = "companionway"
+position = [2.1, 0, 1.3]
+
+# Needed by `optimize` only: where buoyancy may go, out of the hull.
+[buoyancy]
+density = 50                  # [kg/m³], skin included
+low = [0, -1.56, 0.6]
+high = [6.5, 1.56, 2.6]
+cell = 0.2                    # [m]: finer is slower, and more precise
+thickness = 0.4               # [m], about the least of the float, 2 cells or more
+margin = 0.05                 # [m]: how much higher the center of gravity could be
+cost_doubles_at = 2.0         # [m]: height where material costs twice as much as at 0
+keep_clear = [                # room to live and work
+    { low = [0, -1.1, 0.0], high = [2.2, 1.1, 2.0] },  # cockpit
+]

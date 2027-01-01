@@ -7,6 +7,9 @@
 | Immersed volume, center of buoyancy, waterplane of a mesh, of a grid, or of both | `hydrostatic.flotation` (`MeshBody`, `GridBody`, `Assembly`) |
 | Draft, trim, righting arm, metacentric height, GZ curve | `hydrostatic.flotation` (`float_at_heel`, `righting_arm_curve`, `Flotation`) |
 | Whether a boat rights itself, where it rests, how much higher its center of gravity could be | `hydrostatic.stability` (`Stability`, `EnergyMap`) |
+| A real boat from its TOML file and CAD mesh | `hydrostatic.boat_file.RealBoat` |
+| Finding a float for a real boat | `hydrostatic.design.find_float` |
+| The `self-righting` command | `hydrostatic.cli` |
 | Holding material to the hull | `hydrostatic.topology.Support` |
 | A 2D section in the same code | `hydrostatic.flotation.extrude_section` |
 | Gradient of the righting arm with respect to material | `hydrostatic.topology.righting_arm_gradient` |
