@@ -1,4 +1,4 @@
-.PHONY: help install-uv
+.PHONY: help install-uv demo format lint test coverage
 .DEFAULT_GOAL := help
 
 # Define the version of uv you want to install
@@ -51,19 +51,12 @@ format: ## Format code consistently
 	ruff format
 
 lint: ## Clean code or warn user
-	ruff format
-	ruff check . --fix
+	uv run ruff format
+	uv run ruff check . --fix
 
 test: ## Launch test
-	uv sync --package hydrostatic
 	uv run pytest packages/hydrostatic/tests
 
 coverage: ## Launch coverage test
-	coverage run -m pytest packages/hydrostatic/tests
-	coverage html --omit="*/test*"
-
-
-
-
-
-
+	uv run coverage run -m pytest packages/hydrostatic/tests
+	uv run coverage html --omit="*/test*"
