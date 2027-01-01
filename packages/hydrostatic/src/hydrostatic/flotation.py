@@ -29,8 +29,9 @@ Array = NDArray[np.float64]
 TRIM_TOLERANCE = 1e-7
 MAX_TRIM_STEP = 0.2
 MAX_TRIM_ITERATIONS = 100
-# Precision of the draft, relative to the body's height.
-DRAFT_TOLERANCE = 1e-10
+# Newton's method ends with a step of the draft smaller than this, relative to the
+# body's height. The error left is about its square.
+DRAFT_TOLERANCE = 1e-7
 
 
 @dataclass(frozen=True)
@@ -66,6 +67,36 @@ class Body(Protocol):
         """Lowest and highest drafts that matter: fully out, fully under."""
 
 
+def _face_integrals(corners: Array) -> Array:
+    """What triangles add to the integrals over a volume they enclose.
+
+    Args:
+        corners: of each triangle (triangle, corner, xyz) [m]
+
+    Returns:
+        One row per triangle: volume V of the tetrahedron to the origin, area
+        vector S, V s with s the sum of its corners, S s, and S times the mean
+        over the triangle of the products of (1, x, y, z): 1 + 3 + 3 + 9 + 48.
+    """
+    a, b, c = corners[:, 0], corners[:, 1], corners[:, 2]
+    areas = np.cross(b - a, c - a) / 2
+    volumes = np.einsum("ij,ij->i", areas, a)[:, None] / 3
+    sums = a + b + c
+    # The middles of its sides integrate a quadratic exactly over a triangle.
+    points = np.ones((len(corners), 3, 4))
+    points[:, :, 1:] = (sums[:, None] - corners) / 2
+    products = np.einsum("fpi,fpj->fij", points, points) / 3
+    return np.hstack(
+        [
+            volumes,
+            areas,
+            volumes * sums,
+            np.einsum("fi,fj->fij", areas, sums).reshape(-1, 9),
+            np.einsum("fk,fij->fkij", areas, products).reshape(-1, 48),
+        ]
+    )
+
+
 @dataclass(frozen=True)
 class MeshBody:
     """A closed surface mesh; its immersion is exact."""
@@ -78,28 +109,46 @@ class MeshBody:
                 "The mesh must be watertight, with its faces turned outwards"
             )
 
+    @cached_property
+    def _faces(self) -> tuple[Array, Array]:
+        """Corners of every face, and what each adds to the integrals."""
+        corners = np.array(self.mesh.vertices, dtype=float)[self.mesh.faces]
+        return corners, _face_integrals(corners)
+
     def immersion(self, up: Array, draft: float) -> Immersion:
-        vertices, faces, _ = trimesh.intersections.slice_faces_plane(
-            self.mesh.vertices, self.mesh.faces, -up, up * draft
-        )
-        if len(faces) == 0:
-            return Immersion(0.0, np.zeros(3), np.zeros((4, 4)))
+        corners, integrals = self._faces
+        # Most faces are all under or all above water. In the others, a corner is
+        # alone on its side: the water cuts off a triangle, its tip.
+        depths = draft - corners @ up
+        under = depths > 0
+        count = under.sum(axis=1)
+        total = (count >= 2).astype(float) @ integrals
+        cut = np.flatnonzero((count == 1) | (count == 2))
+        if len(cut):
+            lone_is_under = count[cut] == 1
+            lone = np.argmax(under[cut] == lone_is_under[:, None], axis=1)
+            # Starting from it, in the same order: faces stay turned outwards.
+            order = (lone[:, None] + np.arange(3)) % 3
+            tips = np.take_along_axis(corners[cut], order[:, :, None], axis=1)
+            depth = np.take_along_axis(depths[cut], order, axis=1)
+            along = depth[:, :1] / (depth[:, :1] - depth[:, 1:])
+            tips[:, 1:] = tips[:, :1] + along[:, :, None] * (tips[:, 1:] - tips[:, :1])
+            total += np.where(lone_is_under, 1.0, -1.0) @ _face_integrals(tips)
+
         # Tetrahedra from a point of the water plane: the waterplane itself,
         # which closes the immersed part, has none, so needs no triangulating.
         apex = up * draft
-        corners = vertices[faces]
-        a, b, c = corners[:, 0], corners[:, 1], corners[:, 2]
-        normals = np.cross(b - a, c - a)
-        volumes = np.einsum("ij,ij->i", normals, a - apex) / 6
-        moment = volumes @ (a + b + c + apex) / 4
-        # The immersed faces, projected on the water plane, cover it. The
-        # middles of its sides integrate a quadratic exactly over a triangle.
-        areas = -(normals @ up) / 2
-        middles = np.concatenate([a + b, b + c, c + a]) / 2
-        middles -= np.outer(middles @ up - draft, up)
-        points = np.column_stack([np.ones(len(middles)), middles])
-        waterplane = (points.T * np.tile(areas / 3, 3)) @ points
-        return Immersion(float(volumes.sum()), moment, waterplane)
+        volumes, areas, moments, lever, products = np.split(
+            total, np.cumsum([1, 3, 3, 9])
+        )
+        volume = float(volumes[0] - areas @ apex / 3)
+        moment = (moments - apex @ lever.reshape(3, 3) / 3 + volume * apex) / 4
+        # The immersed faces, projected on the water plane, cover it.
+        facing = np.tensordot(-up, products.reshape(3, 4, 4), axes=1)
+        project = np.eye(4)
+        project[1:, 1:] -= np.outer(up, up)
+        project[1:, 0] = apex
+        return Immersion(volume, moment, project @ facing @ project.T)
 
     def extent(self, up: Array) -> tuple[float, float]:
         heights = self.mesh.vertices @ up
@@ -285,10 +334,15 @@ def find_draft(
         else:
             low = draft
         area = immersion.waterplane[0, 0]
-        following = draft - excess / area if area > 0 else low
-        if abs(following - draft) < tolerance:
-            return float(following)
-        draft = following if low < following < high else (low + high) / 2
+        # No waterplane below or above the boat, nor between two of its parts.
+        if area > 0:
+            following = draft - excess / area
+            if abs(following - draft) < tolerance:
+                return float(following)
+            if low < following < high:
+                draft = following
+                continue
+        draft = (low + high) / 2
     return float(draft)
 
 
@@ -299,6 +353,7 @@ def float_at_heel(
     heel: float,
     start: Optional[Flotation] = None,
     free_trim: bool = True,
+    trim: float = 0.0,
 ) -> Flotation:
     """Let a boat held at a heel find its draft, and its trim.
 
@@ -307,14 +362,15 @@ def float_at_heel(
         displacement: mass over density of water [m³]
         center_of_gravity: in the boat's axes [m]
         heel: heel, held [rad]
-        start: flotation nearby, to start from; level by default
+        start: flotation nearby, to start from
         free_trim: whether the boat trims until it is stable, or holds its trim
+        trim: trim to start from without a flotation nearby, or to hold [rad]
 
     Raises:
         ValueError: if the boat sinks
         RuntimeError: if no trim is stable
     """
-    trim = start.trim if start else 0.0
+    trim = start.trim if start else trim
     flotation = start
     low, high = -np.inf, np.inf
     for _ in range(MAX_TRIM_ITERATIONS):
@@ -354,6 +410,7 @@ def righting_arm_curve(
     center_of_gravity: ArrayLike,
     heels: Sequence[float] | Array,
     free_trim: bool = True,
+    trim: float = 0.0,
 ) -> list[Flotation]:
     """Flotation at each heel, the trim followed from one to the next.
 
@@ -363,11 +420,14 @@ def righting_arm_curve(
         center_of_gravity: in the boat's axes [m]
         heels: heels, in the order the boat goes through them [rad]
         free_trim: whether the boat trims freely; a 2D section does not
+        trim: trim to start from at the first heel, or to hold [rad]
     """
     flotations: list[Flotation] = []
     for heel in heels:
         start = flotations[-1] if flotations else None
         flotations.append(
-            float_at_heel(body, displacement, center_of_gravity, heel, start, free_trim)
+            float_at_heel(
+                body, displacement, center_of_gravity, heel, start, free_trim, trim
+            )
         )
     return flotations
