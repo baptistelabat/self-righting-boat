@@ -8,4 +8,4 @@
 
 - [ ] Searched the code and existing packages first
 - [ ] Docs and docstrings updated
-- [ ] `make lint && make test` pass
+- [ ] `make lint && make typecheck && make test` pass

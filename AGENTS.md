@@ -4,12 +4,21 @@
 
 | Need | Already in |
 |---|---|
-| Areas, flotation, righting arm and GZ curve of 2D polygons | `hydrostatic.hydrostatic_2d` |
+| Immersed volume, center of buoyancy, waterplane of a mesh, of a grid, or of both | `hydrostatic.flotation` (`MeshBody`, `GridBody`, `Assembly`) |
+| Draft, trim, righting arm, metacentric height, GZ curve | `hydrostatic.flotation` (`float_at_heel`, `righting_arm_curve`, `Flotation`) |
+| A 2D section in the same code | `hydrostatic.flotation.extrude_section` |
+| Meshes: reading, writing, slicing, extruding, joining | `trimesh` |
+| 2D polygons: union, offset, area | `shapely` |
+
+`hydrostatic.hydrostatic_2d` is the first, polygon only, code. It is kept as an
+independent check of `flotation` (`tests/test_flotation.py`) and for its plots:
+new features go in `flotation`.
 
 ## Rules
 
 - **Dependencies are allowed.** Before writing something low level, look for a
   maintained library and use it.
+- **One implementation**, for 2D and 3D: a section is a body one unit long.
 - **No magic numbers.** A number that means something gets a name and a comment.
 - **SI units, radians**, or a unit in the name: `heel_deg`.
 - **Signs.** x forward, y sideways, z up, in the boat's axes. GZ is positive when
@@ -21,5 +30,5 @@
 ## Before pushing
 
 ```sh
-make lint && make test
+make lint && make typecheck && make test
 ```
