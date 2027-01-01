@@ -27,7 +27,10 @@ members = ["packages/*"]
 
 [tool.mypy]
 files = [
+    "packages/hydrostatic/src/hydrostatic/boat_file.py",
+    "packages/hydrostatic/src/hydrostatic/cli.py",
     "packages/hydrostatic/src/hydrostatic/flotation.py",
+    "packages/hydrostatic/src/hydrostatic/stability.py",
     "packages/hydrostatic/src/hydrostatic/topology.py",
 ]
 # The 2D code dates from before types were checked.
@@ -35,5 +38,5 @@ follow_imports = "silent"
 
 # Libraries without type information.
 [[tool.mypy.overrides]]
-module = ["scipy.*", "shapely.*", "skimage.*", "trimesh.*"]
+module = ["manifold3d.*", "scipy.*", "shapely.*", "skimage.*", "trimesh.*"]
 ignore_missing_imports = true

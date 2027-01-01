@@ -51,6 +51,9 @@ demo-topology: ## Find the lightest self-righting float, in 2D then in 3D
 	uv run examples/topology_2d.py
 	uv run examples/topology_3d.py
 
+demo-boat: ## Make a real hull self-righting
+	uv run self-righting optimize examples/mini650/boat.toml
+
 format: ## Format code consistently
 	ruff format
 

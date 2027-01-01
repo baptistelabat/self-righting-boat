@@ -6,6 +6,10 @@
 |---|---|
 | Immersed volume, center of buoyancy, waterplane of a mesh, of a grid, or of both | `hydrostatic.flotation` (`MeshBody`, `GridBody`, `Assembly`) |
 | Draft, trim, righting arm, metacentric height, GZ curve | `hydrostatic.flotation` (`float_at_heel`, `righting_arm_curve`, `Flotation`) |
+| Whether a boat rights itself, where it rests, how much higher its center of gravity could be | `hydrostatic.stability` (`Stability`, `EnergyMap`) |
+| A real boat from its TOML file and CAD mesh | `hydrostatic.boat_file.RealBoat` |
+| The `self-righting` command | `hydrostatic.cli` |
+| Holding material to the hull | `hydrostatic.topology.Support` |
 | A 2D section in the same code | `hydrostatic.flotation.extrude_section` |
 | Gradient of the righting arm with respect to material | `hydrostatic.topology.righting_arm_gradient` |
 | Topology optimization | `hydrostatic.topology.minimize_material` |
@@ -27,6 +31,8 @@ new features go in `flotation`.
   the boat comes back: its slope is positive where it is stable.
 - **Gradients are tested** against finite differences, physics against a closed
   form or a second implementation.
+- **A righting arm curve is not enough** to call a boat self-righting: it follows
+  one trim among several. Use `EnergyMap.rests`.
 - **Check designs at heels the optimizer did not see**, near 0° and 180° above all.
 - **Commit only what you mean to.** `git add` named paths.
 

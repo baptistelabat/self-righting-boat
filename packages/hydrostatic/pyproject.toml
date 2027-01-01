@@ -13,7 +13,15 @@ dependencies = [
     "trimesh>=4.6.4",
     "mapbox-earcut>=1.0.3",
     "scikit-image>=0.25",
+    # Meshes: points inside, cutting one out of another, simplifying.
+    "rtree>=1.3",
+    "manifold3d>=3.0",
+    # Boat files: checked entries.
+    "pydantic>=2.10",
 ]
+
+[project.scripts]
+self-righting = "hydrostatic.cli:main"
 
 [dependency-groups]
 dev = [
