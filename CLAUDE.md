@@ -1,0 +1,37 @@
+# self-righting-boat: working notes
+
+## Before writing anything, look for it
+
+| Need | Already in |
+|---|---|
+| Immersed volume, center of buoyancy, waterplane of a mesh, of a grid, or of both | `hydrostatic.flotation` (`MeshBody`, `GridBody`, `Assembly`) |
+| Draft, trim, righting arm, metacentric height, GZ curve | `hydrostatic.flotation` (`float_at_heel`, `righting_arm_curve`, `Flotation`) |
+| A 2D section in the same code | `hydrostatic.flotation.extrude_section` |
+| Gradient of the righting arm with respect to material | `hydrostatic.topology.righting_arm_gradient` |
+| Topology optimization | `hydrostatic.topology.minimize_material` |
+| Meshes: reading, writing, slicing, extruding, joining | `trimesh` |
+| 2D polygons: union, offset, area | `shapely` |
+
+`hydrostatic.hydrostatic_2d` is the first, polygon only, code. It is kept as an
+independent check of `flotation` (`tests/test_flotation.py`) and for its plots:
+new features go in `flotation`.
+
+## Rules
+
+- **Dependencies are allowed.** Before writing something low level, look for a
+  maintained library and use it.
+- **One implementation**, for 2D and 3D: a section is a body one unit long.
+- **No magic numbers.** A number that means something gets a name and a comment.
+- **SI units, radians**, or a unit in the name: `heel_deg`.
+- **Signs.** x forward, y sideways, z up, in the boat's axes. GZ is positive when
+  the boat comes back: its slope is positive where it is stable.
+- **Gradients are tested** against finite differences, physics against a closed
+  form or a second implementation.
+- **Check designs at heels the optimizer did not see**, near 0° and 180° above all.
+- **Commit only what you mean to.** `git add` named paths.
+
+## Before pushing
+
+```sh
+make lint && make typecheck && make test
+```

@@ -16,8 +16,38 @@ from hydrostatic.hydrostatic_2d import (
     compute_submerged_points_and_segments,
     compute_flotation_segments_inertia,
     compute_area_and_centroid,
+    suppress_duplicated_neighbours,
+    join_polygons,
 )
 from hydrostatic.sample_boats_2d import generate_circular_boat
+
+
+def test_suppress_duplicated_points_in_curve():
+    assert suppress_duplicated_neighbours([]) == []
+    assert suppress_duplicated_neighbours([1, 1, 2]) == [1, 2]
+    assert suppress_duplicated_neighbours([[1, 1], [1, 1], [2, 0], [1, 1]]) == [
+        [1, 1],
+        [2, 0],
+        [1, 1],
+    ]
+
+
+def test_join_polygons():
+    hull_left = [[-1, -1], [-2, -1], [-2, -2], [-1, -2]]
+    hull_right = [[1, -1], [1, -2], [2, -2], [2, -1]]
+    assert join_polygons([hull_left, hull_right]) == [
+        [-1, -1],
+        [-2, -1],
+        [-2, -2],
+        [-1, -2],
+        [-1, -1],
+        [1, -1],
+        [1, -2],
+        [2, -2],
+        [2, -1],
+        [1, -1],
+        [-1, -1],
+    ]
 
 
 def test_computed_submerged_points_no_points_below_zero():
@@ -432,3 +462,23 @@ def test_find_equilibrium_points():
         plot=False,
     )
     numpy.testing.assert_almost_equal(eq, [-90, 0, 90, 180])
+
+
+@pytest.mark.parametrize("heel_deg", [0, 7, 45, 133, 175])
+def test_metacentric_height_is_the_slope_of_righting_arm(heel_deg):
+    """Heeled too, when flotation is no longer centered over buoyancy."""
+    hull = close_curve([[-1, 0], [1, 0], [1, 1], [-1, 1]])
+
+    def righting_arm(angle_deg):
+        angle = np.deg2rad(angle_deg)
+        return compute_righting_arm(
+            curve_points=rotate(hull, angle),
+            target_area=0.9,
+            center_of_gravity=rotate([[0.1, 0.4]], angle)[0],
+        )
+
+    step_deg = 0.01
+    slope = (
+        righting_arm(heel_deg + step_deg)[0] - righting_arm(heel_deg - step_deg)[0]
+    ) / np.deg2rad(2 * step_deg)
+    assert righting_arm(heel_deg)[1] == pytest.approx(slope, abs=1e-3)

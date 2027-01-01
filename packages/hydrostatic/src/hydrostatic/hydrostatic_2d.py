@@ -1,6 +1,7 @@
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
+from typing import Any
 
 import numpy as np
 from scipy.optimize import bisect
@@ -21,7 +22,47 @@ def close_curve(curve_points: list[list[float]]) -> list[list[float]]:
             pass
         else:
             curve_points.append(curve_points[0])
-    return curve_points
+    return suppress_duplicated_neighbours(curve_points)
+
+
+def suppress_duplicated_neighbours(elems: list[Any]) -> list[Any]:
+    """
+    Ensure there is no useless duplicated neighbor in list
+    Args:
+        elems (list[Any]): list without duplicated neighbour
+
+    Returns:
+        list[Any]: list with no duplicated neighbour
+    """
+    if elems:
+        res = [elems[0]]
+        for i, c in enumerate(elems[1:]):
+            if c != elems[i]:
+                res.append(c)
+    else:
+        res = []
+    return res
+
+
+def join_polygons(polygons: list[list[list[float]]]):
+    """
+    First close polygon if not
+    Then join polygon from last to first point of next polygon
+    Then close from last point of last polygon
+
+    Warning: polygons must be oriented in the same direction (clockwise or anticlockwise) to sum up
+    Polygon oriented differently can be used to make hollow part.
+
+    Args:
+        polygons(list[list[list[float]]]): list of polygons
+
+    Returns:
+        list[list[list[float]]]: merged polygon
+    """
+    sum = []
+    for polygon in polygons:
+        sum.extend(close_curve(polygon))
+    return close_curve(sum)
 
 
 def compute_submerged_points_and_segments(
@@ -158,9 +199,18 @@ def compute_submerged_area_and_centroid(
     x, y, x_flotations = compute_submerged_points_and_segments(curve_points)
 
     area, cx, cy = compute_area_and_centroid(x, y)
-    if area > 0:
+    flotation_length = sum(right - left for left, right in x_flotations)
+    if area > 0 and flotation_length > 0:
+        # Heeling at constant displacement turns the boat round the center of
+        # its flotation, which is not above the center of buoyancy once heeled.
+        x_center = (
+            sum((right**2 - left**2) / 2 for left, right in x_flotations)
+            / flotation_length
+        )
         metacentric_radius = (
-            compute_flotation_segments_inertia(x_flotations=x_flotations, x_center=cx)
+            compute_flotation_segments_inertia(
+                x_flotations=x_flotations, x_center=x_center
+            )
             / area
         )
     else:
@@ -187,6 +237,25 @@ def area_difference(
     # Compute the area below y=0 for the shifted curve
     area, _, _, _ = compute_submerged_area_and_centroid(shifted_points)
     return area - target_area
+
+
+def move_bottom_on_water_surface(
+    points: list[list[float, float]],
+) -> list[list[float, float]]:
+    """
+    Move vertically the polygon so that the bottom is at the surface of water (y=0).
+    This can be used to define a new reference position (typical reference is a keel line)
+
+    Args:
+        points (list[list[float, float]]): the polygon edge before moving
+    Returns:
+        list[list[float, float]]: the polygon points moved so that bottom is skimming on the surface
+    """
+    points = np.array(points)
+    y_coords = points[:, 1]
+    offset = -np.min(y_coords)  # Vertical offset to bring the base to y=0
+    moved_points = [[x, y + offset] for x, y in points]
+    return moved_points
 
 
 def find_draft_offset_at_vertical_equilibrium(
@@ -267,10 +336,6 @@ def compute_righting_arm(
     )
 
     if plot:
-        # Output results
-        print(f"Submerged Area (Volume): {area}")
-        print(f"Center of buoyancy: ({cx}, {cy})")
-
         # (Optional) Plot the curve and submerged region
         curve_x, curve_y = zip(*shifted_points)
         plt.fill(curve_x, curve_y, color="red", alpha=0.1, edgecolor="black")
@@ -280,7 +345,8 @@ def compute_righting_arm(
             cx,
             cy + metacentric_radius,
             marker="o",
-            markerfacecolor="red",
+            markerfacecolor="green",
+            color="green",
             label="Metacenter",
         )
         plt.plot(
@@ -288,6 +354,7 @@ def compute_righting_arm(
             center_of_gravity[1] - draft_offset_equilibrium,
             marker="o",
             markerfacecolor="red",
+            color="red",
             label="Center of gravity",
         )
         left, right = plt.gca().get_xlim()
@@ -367,6 +434,20 @@ def compute_righting_arm_curve(
             plot=False,
         )
         righting_arms.append(righting_arm)
+    potential_energy = [0]  # Start with an initial value of zero
+    sum = 0
+
+    for i in range(len(righting_arms) - 1):
+        dx = angles_deg[i + 1] - angles_deg[i]  # Difference between abcissa
+        dy_avg = (
+            righting_arms[i] + righting_arms[i + 1]
+        ) / 2  # Average for Trapezoidal integration
+        sum += dy_avg * dx  # Trapezoidal area
+
+        potential_energy.append(sum)  # Store the integration result
+
+    # Add constant to get the zero of potential energy corresponding to the minimum
+    potential_energy = potential_energy - np.min(potential_energy)
 
     if plot:
         plt.title("GZ curve")
@@ -374,6 +455,14 @@ def compute_righting_arm_curve(
         plt.grid()
         plt.xlabel("Angle of rotation [deg]")
         plt.ylabel("Righting arm GZ [m]")
+        plt.show()
+
+        plt.figure()
+        plt.title("Potential energy curve")
+        plt.plot(angles_deg, potential_energy, label="Potential energy")
+        plt.grid()
+        plt.xlabel("Angle of rotation [deg]")
+        plt.ylabel("Potential energy")
         plt.show()
     return righting_arms
 
