@@ -1,0 +1,128 @@
+# Build Self-righting Studio (web/), try it in a browser, and publish it on the
+# gh-pages branch:
+#
+#   /                 develop, once it passes
+#   /studio-pr/pr-N/  pull request N, as soon as it is built, whether or not it
+#                     passes: to be tried before it is merged. Removed once closed.
+#
+# In the repository's settings, Pages must deploy from the branch gh-pages, folder
+# "/ (root)". The first run makes that branch.
+name: Self-righting Studio
+on:
+  push:
+    branches: [develop]
+    paths: &studio
+      - "web/**"
+      - "packages/hydrostatic/**"
+      - "examples/**"
+      - "pyproject.toml"
+      - "uv.lock"
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+    paths: *studio
+
+concurrency:
+  # By number: once closed, a pull request's ref is that of the branch it went into.
+  group: studio-${{ github.event.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PREVIEWS: studio-pr
+
+jobs:
+  build:
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the site
+        run: make studio
+      - uses: actions/upload-artifact@v4
+        with:
+          name: studio
+          path: web/site
+          if-no-files-found: error
+          retention-days: 7
+
+  try:
+    needs: build
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [hulls, search]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v4
+        with:
+          name: studio
+          path: web/site
+      - name: Use it in the runner's own Chrome
+        run: |
+          uv run --all-packages --with playwright python web/smoke_test.py ${{ matrix.what }} \
+            --chromium "$(command -v google-chrome)"
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-${{ matrix.what }}
+          path: web/screenshots
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The actions that can write are pinned to a commit, for a tag can be moved.
+  preview:
+    needs: build
+    # A fork's pull request is built and tried, but may not write here.
+    if: >-
+      always() && github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && (github.event.action == 'closed' || needs.build.result == 'success')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write # a comment that gives the address
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        if: github.event.action != 'closed'
+        with:
+          name: studio
+          path: site
+      # Publishes, or removes once the pull request is closed.
+      - uses: rossjrw/pr-preview-action@873417d2df72380da1f3978378fb58560bcde976 # v1.8.2
+        with:
+          source-dir: site
+          umbrella-dir: ${{ env.PREVIEWS }}
+          qr-code: "false" # made by another site
+
+  publish:
+    needs: try
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: studio
+          path: site
+      - uses: JamesIves/github-pages-deploy-action@fa24774553152dd7873cd16ebd8d959b010c5445 # v4.9.0
+        with:
+          branch: gh-pages
+          folder: site
+          clean-exclude: ${{ env.PREVIEWS }}
+          force: false
