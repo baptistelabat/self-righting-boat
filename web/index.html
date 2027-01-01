@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Self-righting Studio</title>
+    <meta
+      name="description"
+      content="Load a hull or pick one, say what is on board, and see whether the boat rights itself and what float would make it. Computed in your browser."
+    />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="style.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./vendor/three/three.module.js",
+          "three/addons/": "./vendor/three/addons/"
+        }
+      }
+    </script>
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <h1>Self-righting Studio</h1>
+      <p id="status" role="status">Loading…</p>
+      <a href="https://github.com/baptistelabat/self-righting-boat">Source code</a>
+    </header>
+
+    <form id="panel" class="panel" autocomplete="off">
+      <fieldset id="asked" class="scroll">
+        <section>
+          <h2>Hull</h2>
+          <label class="wide">
+            Boat
+            <select id="boat"></select>
+          </label>
+          <p id="description" class="hint"></p>
+          <div id="hull"></div>
+          <div class="buttons">
+            <label class="button">
+              Load a hull or a boat…
+              <input id="files" type="file" multiple accept=".stl,.obj,.ply,.off,.toml" />
+            </label>
+            <button id="save" type="button">Save this boat</button>
+          </div>
+          <p class="hint">
+            A closed mesh (STL, OBJ, PLY or OFF), a boat.toml with its mesh, or both at
+            once. Files stay on your computer.
+          </p>
+        </section>
+        <section>
+          <h2>On board</h2>
+          <p class="hint">
+            Everything that weighs, hull included. In meters: <b>x</b> forward from the
+            stern, <b>y</b> sideways from the centerline, <b>z</b> up from the lowest point
+            of the hull.
+          </p>
+          <div id="masses"></div>
+          <p id="total" class="total"></p>
+        </section>
+        <section>
+          <h2>Openings</h2>
+          <p class="hint">Where water would come in: the heel at which each goes under is given.</p>
+          <div id="openings"></div>
+        </section>
+        <section>
+          <h2>Float</h2>
+          <p class="hint">What the search may add to the hull, and where.</p>
+          <div id="buoyancy"></div>
+        </section>
+      </fieldset>
+      <div class="actions">
+        <button id="analyze" type="button" disabled>Check stability</button>
+        <button id="optimize" type="button" class="primary" disabled>Find a float</button>
+        <button id="stop" type="button" hidden>Stop</button>
+      </div>
+    </form>
+
+    <main>
+      <div id="viewer" class="viewer">
+        <div class="overlay top">
+          <div id="which" class="segmented" role="group" aria-label="Boat shown" hidden>
+            <button type="button" data-which="bare" aria-pressed="true">As it is</button>
+            <button type="button" data-which="float" aria-pressed="false">With its float</button>
+          </div>
+          <label class="check"><input id="room" type="checkbox" /> Where a float may go</label>
+        </div>
+        <div class="overlay bottom">
+          <button id="play" type="button" aria-pressed="false">Roll</button>
+          <input id="heel" type="range" min="0" max="180" step="1" value="0" aria-label="Heel" />
+          <output id="attitude"></output>
+        </div>
+      </div>
+      <div class="results">
+        <section id="verdict" aria-live="polite"></section>
+        <section class="chart-card">
+          <h2>Righting arm</h2>
+          <p class="hint">Above zero, the boat comes back. Point at the curve to heel the boat.</p>
+          <div id="chart"></div>
+          <details>
+            <summary>Table</summary>
+            <div id="table"></div>
+          </details>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

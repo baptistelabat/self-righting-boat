@@ -13,6 +13,10 @@ on:
     branches: [develop]
     paths: &studio
       - "web/**"
+      - "packages/hydrostatic/**"
+      - "examples/**"
+      - "pyproject.toml"
+      - "uv.lock"
   pull_request:
     types: [opened, synchronize, reopened, closed]
     paths: *studio

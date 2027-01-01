@@ -34,6 +34,26 @@ To install the required dependencies, follow the steps below:
 
 ## 🚀 Usage
 
+### In your browser
+Self-righting Studio is the whole tool in a web page: load your hull, or pick a
+generic one, say what is on board and where a float may go, look for one, and heel
+the boat with and without it.
+
+![Self-righting Studio, a dinghy and the float found for it](docs/source/img/studio.png)
+
+Everything is computed in the browser, by the same code as the command below
+([Pyodide](https://pyodide.org)): there is no server, and your hull stays on your
+computer. The price is speed: about ten seconds to start, as much to check a
+boat, and several minutes to look for a float. What it saves is a boat's file, which
+the command reads.
+
+To build it and use it on your machine, with Node.js and uv:
+```bash
+make studio studio-serve
+```
+`develop`'s is published on
+[GitHub Pages](https://baptistelabat.github.io/self-righting-boat/).
+
 ### Your own boat
 Describe it in a file: its hull as a watertight mesh (STL, OBJ, PLY..., half a hull
 will do), what is on board, and its openings. Copy
@@ -147,6 +167,7 @@ Features:
 - [x] Topology optimization of a low density superstructure to enable self-righting, in 2D and 3D
 - [x] Floats held to the hull
 - [x] Command line tool for real boats: CAD hull, masses, openings
+- [x] The same in a web page, with generic hulls
 - [x] Self-righting checked in all attitudes, heel and trim together
 - [ ] Strength of the floats and of their links to the hull
 - [ ] Optimized high density static keel to enable self-righting 

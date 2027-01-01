@@ -12,6 +12,7 @@
 | Finding a float for a real boat | `hydrostatic.design.find_float` |
 | The `self-righting` command | `hydrostatic.cli` |
 | The web page: what it asks of Python, in JSON | `hydrostatic.web` |
+| The web page itself, its workers, its build and its test | `web/` |
 | Holding material to the hull | `hydrostatic.topology.Support` |
 | A 2D section in the same code | `hydrostatic.flotation.extrude_section` |
 | Gradient of the righting arm with respect to material | `hydrostatic.topology.righting_arm_gradient` |
@@ -49,3 +50,5 @@ new features go in `flotation`.
 ```sh
 make lint && make typecheck && make test
 ```
+
+and `make studio studio-test` if the web page, or what it runs, changed.

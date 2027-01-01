@@ -1,4 +1,4 @@
-.PHONY: help install-uv demo demo-topology demo-boat format lint typecheck test coverage
+.PHONY: help install-uv demo demo-topology demo-boat studio studio-serve studio-test format lint typecheck test coverage
 .DEFAULT_GOAL := help
 
 # Define the version of uv you want to install
@@ -53,6 +53,17 @@ demo-topology: ## Find the lightest self-righting float, in 2D then in 3D
 
 demo-boat: ## Make a real hull self-righting
 	uv run self-righting optimize examples/mini650/boat.toml
+
+studio: ## Build Self-righting Studio, the web page, in web/site
+	cd web && npm ci
+	uv run --no-project python web/build.py
+
+studio-serve: ## Serve Self-righting Studio at http://localhost:8000
+	uv run --no-project python -m http.server 8000 --directory web/site
+
+studio-test: ## Use Self-righting Studio in a browser
+	uv run --all-packages --with playwright python -m playwright install chromium
+	uv run --all-packages --with playwright python web/smoke_test.py
 
 format: ## Format code consistently
 	ruff format
