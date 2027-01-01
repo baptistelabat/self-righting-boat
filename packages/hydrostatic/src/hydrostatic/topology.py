@@ -553,7 +553,7 @@ def minimize_material(
         # Arms over the heel's sine: how much higher the center of gravity could
         # be. Near upside down, arms are tiny but matter as much as elsewhere.
         excess = [
-            flotation.righting_arm / np.sin(flotation.heel) - margin
+            float(flotation.righting_arm / np.sin(flotation.heel) - margin)
             for flotation in flotations
         ]
         gradients = [

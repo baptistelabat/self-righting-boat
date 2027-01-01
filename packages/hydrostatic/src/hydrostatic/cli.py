@@ -73,7 +73,7 @@ def describe(boat: RealBoat, stability: Stability) -> str:
         f"{abs(np.rad2deg(upright.trim)):.1f}°, "
         f"GM {upright.metacentric_height(upright.attitude.lever):.2f} m",
         f"Largest righting arm: {stability.arms[highest]:.2f} m "
-        f"at {abs(signed_degrees(HEELS_DEG[highest])):.0f}°",
+        f"at {abs(signed_degrees(float(HEELS_DEG[highest]))):.0f}°",
     ]
     for opening in boat.file.openings:
         heel = stability.flooding_heel_deg(opening.position)

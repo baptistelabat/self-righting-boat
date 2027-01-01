@@ -75,7 +75,7 @@ class Rest:
     @property
     def is_upright(self) -> bool:
         """Whether the boat is the right way up, or nearly."""
-        return float(self.up[2]) >= np.cos(np.deg2rad(UPRIGHT_LIMIT_DEG))
+        return bool(self.up[2] >= np.cos(np.deg2rad(UPRIGHT_LIMIT_DEG)))
 
 
 @dataclass(frozen=True)
